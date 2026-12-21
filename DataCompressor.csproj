@@ -1,0 +1,37 @@
+<Project Sdk="Dalamud.NET.Sdk/15.0.0">
+  <PropertyGroup>
+    <Version>1.0.0</Version>
+    <Description>Shrinks the textures of your installed Penumbra mods, one mod at a time, after a preview, with a backup of every file it replaces in a folder you choose. Plain diffuse and normal textures become BC7 through Penumbra's own converter; already-compressed textures, masks, ID maps, body and face textures (while Protect body is on) and anything outside chara/ are left alone. Each file is checked, backed up and replaced in one step; Restore per mod or all. New installs: do nothing (default), ask, or compress automatically. A rewrite of AetherPress by ShaalaXIV (MIT). /dcomp opens the window.</Description>
+    <OutputPath>bin\$(Configuration)\</OutputPath>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <LangVersion>latest</LangVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Remove="DataCompressor.Tests/**" />
+    <None Remove="DataCompressor.Tests/**" />
+    <!-- KosLib submodule (the family look): compile its sources only, never its tests or nested obj/ -->
+    <Compile Remove="KosLib/**" />
+    <None Remove="KosLib/**" />
+    <Compile Include="KosLib/src/**/*.cs" />
+    <!-- Dalamud shows a dev plugin's icon from images/icon.png beside the DLL -->
+    <Content Include="images\icon.png" Link="images\icon.png">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Visible>false</Visible>
+    </Content>
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Penumbra.Api" Version="5.19.2" />
+  </ItemGroup>
+  <PropertyGroup>
+    <Author>PriestKos</Author>
+    <Authors>PriestKos</Authors>
+    <Name>DataCompressor</Name>
+    <Punchline>Shrinks your Penumbra mods' textures after a preview, and backs up every file it replaces.</Punchline>
+    <RepoUrl>https://github.com/priestkos/DataCompressor</RepoUrl>
+    <IconUrl>https://raw.githubusercontent.com/priestkos/DataCompressor/main/images/icon.png</IconUrl>
+    <Tags>penumbra;mods;textures;compression;utility</Tags>
+  </PropertyGroup>
+</Project>

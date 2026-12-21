@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Compiles DataCompressor's real logic (tex header, roles, planner, backups, apply, settings import) with no
+       Dalamud, no Penumbra and no game. Penumbra's converter is replaced by a fake that writes a valid BC7 .tex. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>DataCompressor.Tests</AssemblyName>
+    <RootNamespace>DataCompressor.Tests</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="../Configuration.cs" Link="Configuration.cs" />
+    <Compile Include="../Logic/*.cs" Link="Logic/%(Filename)%(Extension)" />
+    <Compile Include="../SettingsJson.cs" Link="SettingsJson.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+  </ItemGroup>
+
+</Project>
