@@ -781,6 +781,8 @@ public sealed class DataCompressorPlugin : IDalamudPlugin
         pi.UiBuilder.OpenMainUi -= ToggleMain;
         pi.UiBuilder.Draw -= windowSystem.Draw;
         windowSystem.RemoveAllWindows();
+        mainWindow.Dispose();
+        settingsWindow.Dispose();
         Penumbra.Dispose();
     }
 }

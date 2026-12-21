@@ -1,5 +1,6 @@
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
+using Dalamud.Interface;
 using Dalamud.Interface.Colors;
 using Dalamud.Interface.ImGuiFileDialog;
 using Dalamud.Interface.Windowing;
@@ -10,17 +11,20 @@ namespace DataCompressor.Windows;
 
 /// <summary>Backup folder, rules per texture role (masks are fixed), body protection, new installs, redraw, backup cap,
 /// and where the settings came from.</summary>
-internal sealed class SettingsWindow : Window
+internal sealed class SettingsWindow : Window, IDisposable
 {
     private static readonly string[] FormatNames = ["Keep as it is", "BC7 (plain BGRA only)"];
     private static readonly string[] SideNames = ["Any size", "4096", "2048", "1024", "512"];
     private static readonly string[] InstallNames = ["Do nothing", "Ask (notify, preview on request)", "Automatic (backs up, then compresses)"];
     private static readonly string[] RedrawNames = ["Nobody", "Me", "Everyone"];
+    private const string DiffuseLabel = "Diffuse (_d, _base)";
+    private const string NormalLabel = "Normal (_n, _norm)";
 
     private readonly DataCompressorPlugin app;
     private readonly FileDialogManager fileDialog = new();
     private bool confirmAutomatic;
     private string? folderMessage;
+    private KosTheme.Scope? windowTheme;
 
     public SettingsWindow(DataCompressorPlugin app)
         : base("DataCompressor Settings###DataCompressorSettings")
@@ -30,21 +34,41 @@ internal sealed class SettingsWindow : Window
         SizeCondition = ImGuiCond.FirstUseEver;
     }
 
+    public void Dispose() => windowTheme?.Dispose();
+
+    public override void PreDraw()
+    {
+        windowTheme?.Dispose();
+        var frosted = app.Config.FrostedWindow;
+        AllowBackgroundBlur = !frosted; // the frosted look draws its own blur
+        windowTheme = KosTheme.PushWindow(KosAccent.KosMos, material: true, frosted: frosted);
+    }
+
+    public override void PostDraw()
+    {
+        windowTheme?.Dispose();
+        windowTheme = null;
+    }
+
     public override void Draw()
     {
+        KosTheme.Frost();
         var c = app.Config;
         DrawBackupFolder();
         Kos.Section("Rules");
         ImGui.TextWrapped("Plain BGRA can become BC7 (a quarter of the size). Textures that are already compressed are never re-encoded. " +
                           "A size limit drops the largest stored mip levels, so the smaller copies the author shipped are kept byte for byte.");
-        if (ImGui.BeginTable("##rules", 3, ImGuiTableFlags.SizingStretchProp))
+        // Fixed columns at fixed widths: a stretch-sized table whose combos fill their column made the combos creep.
+        var formatWidth = Ui.ComboWidth(FormatNames);
+        var sideWidth = Ui.ComboWidth(SideNames);
+        if (ImGui.BeginTable("##rules", 3, ImGuiTableFlags.SizingFixedFit))
         {
-            ImGui.TableSetupColumn("Texture");
-            ImGui.TableSetupColumn("Format");
-            ImGui.TableSetupColumn("Largest side");
+            ImGui.TableSetupColumn("Texture", ImGuiTableColumnFlags.WidthFixed, MathF.Max(ImGui.CalcTextSize(DiffuseLabel).X, ImGui.CalcTextSize(NormalLabel).X));
+            ImGui.TableSetupColumn("Format", ImGuiTableColumnFlags.WidthFixed, MathF.Max(formatWidth, ImGui.CalcTextSize("Format").X));
+            ImGui.TableSetupColumn("Largest side", ImGuiTableColumnFlags.WidthFixed, MathF.Max(sideWidth, ImGui.CalcTextSize("Largest side").X));
             ImGui.TableHeadersRow();
-            Rule("Diffuse (_d, _base)", c.Diffuse!, p => app.EditRules(x => x.Diffuse = p));
-            Rule("Normal (_n, _norm)", c.Normal!, p => app.EditRules(x => x.Normal = p));
+            Rule(DiffuseLabel, c.Diffuse!, p => app.EditRules(x => x.Diffuse = p), formatWidth, sideWidth);
+            Rule(NormalLabel, c.Normal!, p => app.EditRules(x => x.Normal = p), formatWidth, sideWidth);
             ImGui.EndTable();
         }
 
@@ -55,14 +79,14 @@ internal sealed class SettingsWindow : Window
         ImGui.TextDisabled("ID maps (_id), UI, VFX and world textures are never touched.");
 
         var protect = c.ProtectBody;
-        if (ImGui.Checkbox("Protect body, skin, face and hair", ref protect))
+        if (MaterialKos.Switch("Protect body, skin, face and hair", ref protect))
             app.EditRules(x => x.ProtectBody = protect);
         if (ImGui.IsItemHovered())
             ImGui.SetTooltip("Leaves chara/human/... and custom body paths (chara/bibo..., other body projects) alone.\nOnly equipment, accessory, weapon, monster and demihuman textures are compressed.");
 
         Kos.Section("New installs");
         var mode = (int)c.OnInstall;
-        ImGui.SetNextItemWidth(-1);
+        ImGui.SetNextItemWidth(Ui.ComboWidth(InstallNames));
         var installChanged = ImGui.Combo("##install", ref mode, InstallNames, InstallNames.Length);
         if (ImGui.IsItemHovered())
             ImGui.SetTooltip("Do nothing: new mods are left alone (default).\n" +
@@ -85,14 +109,14 @@ internal sealed class SettingsWindow : Window
         {
             Kos.Callout("Automatic compresses each new mod, one mod per run, once Penumbra has finished writing its files, with the rules above and " +
                         "no preview. Originals are still backed up first, to your backup folder.", ImGuiColors.DalamudOrange);
-            if (ImGui.Button("Turn on Automatic"))
+            if (MaterialKos.Button("Turn on Automatic", MaterialButton.Filled, FontAwesomeIcon.Check))
             {
                 app.EditRules(x => x.OnInstall = InstallMode.Automatic);
                 confirmAutomatic = false;
             }
 
             ImGui.SameLine();
-            if (ImGui.Button("Keep it off"))
+            if (MaterialKos.Button("Keep it off", MaterialButton.Text))
                 confirmAutomatic = false;
         }
 
@@ -100,7 +124,7 @@ internal sealed class SettingsWindow : Window
         var redraw = (int)c.Redraw;
         ImGui.TextUnformatted("Redraw");
         ImGui.SameLine();
-        ImGui.SetNextItemWidth(160);
+        ImGui.SetNextItemWidth(Ui.ComboWidth(RedrawNames));
         if (ImGui.Combo("##redraw", ref redraw, RedrawNames, RedrawNames.Length))
             app.EditRules(x => x.Redraw = (RedrawMode)redraw);
         ImGui.TextDisabled("Penumbra always reloads each changed mod; the redraw shows the new textures at once.");
@@ -120,8 +144,18 @@ internal sealed class SettingsWindow : Window
             ImGui.TextWrapped($"Settings imported from {c.ImportedFrom}. {c.ImportNote}");
         }
 
+        Kos.Section("Window");
+        var frostedWindow = c.FrostedWindow;
+        if (MaterialKos.Switch("Frosted window", ref frostedWindow))
+        {
+            c.FrostedWindow = frostedWindow;
+            app.SaveConfig();
+        }
+
+        Kos.HelpMarker("The game shows through the window, blurred.");
+
         Kos.Section("About");
-        ImGui.TextDisabled("Based on AetherPress by ShaalaXIV (MIT), rewritten. Conversion is done by Penumbra; nothing is bundled.");
+        ImGui.TextDisabled("Conversion is done by Penumbra; nothing is bundled.");
         fileDialog.Draw();
     }
 
@@ -145,7 +179,7 @@ internal sealed class SettingsWindow : Window
         const string overrideTip = "The current folder cannot be checked for backups. Ctrl+click to change it anyway.";
         using (Dalamud.Interface.Utility.Raii.ImRaii.Disabled(blocked is not null))
         {
-            if (ImGui.Button(folder is null ? "Choose folder..." : "Change folder..."))
+            if (MaterialKos.Button(folder is null ? "Choose folder..." : "Change folder...", MaterialButton.Tonal, FontAwesomeIcon.FolderOpen))
             {
                 if (cannotCheck is not null && !ImGui.GetIO().KeyCtrl)
                 {
@@ -168,7 +202,7 @@ internal sealed class SettingsWindow : Window
             if (folder is not null)
             {
                 ImGui.SameLine();
-                if (ImGui.Button("Clear"))
+                if (MaterialKos.Button("Clear", MaterialButton.Text))
                     folderMessage = cannotCheck is not null && !ImGui.GetIO().KeyCtrl ? cannotCheck + BackupFolder.OverrideHint : app.SetBackupFolder(null, cannotCheck is not null);
                 if (cannotCheck is not null && ImGui.IsItemHovered())
                     ImGui.SetTooltip(overrideTip);
@@ -183,14 +217,14 @@ internal sealed class SettingsWindow : Window
             Kos.Callout(folderMessage, ImGuiColors.DalamudRed);
     }
 
-    private static void Rule(string label, RolePolicy policy, Action<RolePolicy> set)
+    private static void Rule(string label, RolePolicy policy, Action<RolePolicy> set, float formatWidth, float sideWidth)
     {
         ImGui.TableNextRow();
         ImGui.TableNextColumn();
         ImGui.TextUnformatted(label);
         ImGui.TableNextColumn();
         var f = (int)policy.Format;
-        ImGui.SetNextItemWidth(-1);
+        ImGui.SetNextItemWidth(formatWidth);
         if (ImGui.Combo($"##f{label}", ref f, FormatNames, FormatNames.Length))
         {
             var p = policy.Clone();
@@ -200,7 +234,7 @@ internal sealed class SettingsWindow : Window
 
         ImGui.TableNextColumn();
         var s = Math.Max(0, Array.IndexOf(Configuration.SideChoices, policy.MaxSide));
-        ImGui.SetNextItemWidth(-1);
+        ImGui.SetNextItemWidth(sideWidth);
         if (ImGui.Combo($"##s{label}", ref s, SideNames, SideNames.Length))
         {
             var p = policy.Clone();

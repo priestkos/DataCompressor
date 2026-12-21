@@ -11,7 +11,7 @@ namespace DataCompressor.Windows;
 
 /// <summary>Preview (scan, per-texture plan, confirm one mod at a time), Backups (restore, forget, prune; plus the old
 /// location read-only) and New installs.</summary>
-internal sealed class MainWindow : Window
+internal sealed class MainWindow : Window, IDisposable
 {
     private readonly DataCompressorPlugin app;
     private Dictionary<string, string> modList = [];
@@ -20,6 +20,10 @@ internal sealed class MainWindow : Window
     private string? picked;
     private string listFilter = string.Empty;
     private bool showIdle;
+    private KosTheme.Scope? windowTheme;
+    private Dictionary<string, string>? pickWidthFor;
+    private float pickWidthScale;
+    private float pickWidth;
 
     // Confirmation state, filled when a dialog opens so its numbers do not move while it is shown.
     private ModPlan? confirmPlan;
@@ -36,6 +40,29 @@ internal sealed class MainWindow : Window
         Size = new Vector2(820, 600);
         SizeCondition = ImGuiCond.FirstUseEver;
         SizeConstraints = new WindowSizeConstraints { MinimumSize = new Vector2(520, 320), MaximumSize = new Vector2(4000, 4000) };
+        TitleBarButtons.Add(new TitleBarButton
+        {
+            Icon = FontAwesomeIcon.Cog,
+            IconOffset = new Vector2(2, 1),
+            Click = _ => app.OpenSettings(),
+            ShowTooltip = () => ImGui.SetTooltip("Settings"),
+        });
+    }
+
+    public void Dispose() => windowTheme?.Dispose();
+
+    public override void PreDraw()
+    {
+        windowTheme?.Dispose();
+        var frosted = app.Config.FrostedWindow;
+        AllowBackgroundBlur = !frosted; // the frosted look draws its own blur
+        windowTheme = KosTheme.PushWindow(KosAccent.KosMos, material: true, frosted: frosted);
+    }
+
+    public override void PostDraw()
+    {
+        windowTheme?.Dispose();
+        windowTheme = null;
     }
 
     public override void OnOpen()
@@ -53,6 +80,8 @@ internal sealed class MainWindow : Window
 
     public override void Draw()
     {
+        KosTheme.Frost();
+        DrawSettingsButton();
         DrawStatus();
         if (ImGui.BeginTabBar("##dcompTabs"))
         {
@@ -86,6 +115,17 @@ internal sealed class MainWindow : Window
 
     // ---- Status ------------------------------------------------------------------------------------------------------
 
+    /// <summary>Always there, right-aligned on the first row, so the status callouts below it never move it.</summary>
+    private void DrawSettingsButton()
+    {
+        var w = Ui.ButtonWidth("Settings", FontAwesomeIcon.Cog);
+        var avail = ImGui.GetContentRegionAvail().X;
+        if (avail > w)
+            ImGui.SetCursorPosX(ImGui.GetCursorPosX() + avail - w);
+        if (MaterialKos.Button("Settings##top", MaterialButton.Tonal, FontAwesomeIcon.Cog))
+            app.OpenSettings();
+    }
+
     private void DrawStatus()
     {
         if (app.AetherPressLoaded)
@@ -110,9 +150,10 @@ internal sealed class MainWindow : Window
         if (app.Busy)
         {
             var total = Math.Max(1, app.JobTotal);
-            ImGui.ProgressBar(Math.Clamp((float)app.JobDone / total, 0, 1), new Vector2(-90 * Scale(), 0), app.JobText);
+            var cancelWidth = Ui.ButtonWidth("Cancel##job", FontAwesomeIcon.Stop);
+            ImGui.ProgressBar(Math.Clamp((float)app.JobDone / total, 0, 1), new Vector2(-(cancelWidth + ImGui.GetStyle().ItemSpacing.X), 0), app.JobText);
             ImGui.SameLine();
-            if (ImGui.Button("Cancel"))
+            if (MaterialKos.Button("Cancel##job", MaterialButton.Tonal, FontAwesomeIcon.Stop))
                 app.CancelJob();
         }
         else if (!string.IsNullOrEmpty(app.LastResult))
@@ -123,6 +164,20 @@ internal sealed class MainWindow : Window
 
     private static float Scale() => Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale;
 
+    /// <summary>The "Choose one mod" combo's width: its widest option, measured again only when the mod list or the
+    /// scale changes (the list can hold thousands of mods).</summary>
+    private float PickWidth()
+    {
+        if (!ReferenceEquals(pickWidthFor, modList) || pickWidthScale != Scale())
+        {
+            pickWidth = Ui.ComboWidth(modList.Values.Append("Choose one mod"));
+            pickWidthFor = modList;
+            pickWidthScale = Scale();
+        }
+
+        return pickWidth;
+    }
+
     // ---- Preview -----------------------------------------------------------------------------------------------------
 
     private void DrawPreview()
@@ -131,24 +186,31 @@ internal sealed class MainWindow : Window
         ImGui.TextWrapped("Scanning only reads. Each mod is compressed on its own, only after you confirm it, and every file replaced is backed up first.");
         using (ImRaii.Disabled(app.Busy || modsRoot is null))
         {
-            if (Kos.IconButton(FontAwesomeIcon.Tshirt, "Scan what I'm wearing", "The mods supplying your character's loaded textures right now."))
+            if (MaterialKos.Button("Scan what I'm wearing", MaterialButton.Filled, FontAwesomeIcon.Tshirt))
             {
                 var worn = app.Penumbra.WornMods(modsRoot!);
                 app.StartScan("Scanning worn mods", modsRoot!, worn.Select(d => (d, modList.GetValueOrDefault(d, d))).ToList(), replace: true);
             }
 
-            ImGui.SameLine();
-            if (Kos.IconButton(FontAwesomeIcon.Search, "Scan all mods", "Every installed mod. Reads every texture header, so it can take a few minutes."))
+            if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+                ImGui.SetTooltip("The mods supplying your character's loaded textures right now.");
+            Ui.SameLineIfFits(Ui.ButtonWidth("Scan all mods", FontAwesomeIcon.Search));
+            var scanAll = MaterialKos.Button("Scan all mods", MaterialButton.Tonal, FontAwesomeIcon.Search);
+            if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+                ImGui.SetTooltip("Every installed mod. Reads every texture header, so it can take a few minutes.");
+            if (scanAll)
                 app.StartScan("Scanning all mods", modsRoot!, modList.OrderBy(m => m.Value, StringComparer.OrdinalIgnoreCase).Select(m => (m.Key, m.Value)).ToList(), replace: true);
-            ImGui.SameLine();
-            if (ImGui.Button("Clear list"))
+            Ui.SameLineIfFits(Ui.ButtonWidth("Clear list", FontAwesomeIcon.Eraser));
+            if (MaterialKos.Button("Clear list", MaterialButton.Text, FontAwesomeIcon.Eraser))
                 app.ClearScans();
         }
 
         ImGui.SetNextItemWidth(200 * Scale());
         ImGui.InputTextWithHint("##pickfilter", "Find a mod", ref pickFilter, 128);
         ImGui.SameLine();
-        ImGui.SetNextItemWidth(-160 * Scale());
+        // Fixed width: the widest mod name (measured once per mod list), capped so the two buttons after it still fit.
+        var room = ImGui.GetStyle().ItemSpacing.X * 2 + Ui.ButtonWidth("Scan this mod", FontAwesomeIcon.Search) + Ui.ButtonWidth("Refresh list", FontAwesomeIcon.Sync);
+        ImGui.SetNextItemWidth(Math.Max(120 * Scale(), Math.Min(PickWidth(), ImGui.GetContentRegionAvail().X - room)));
         if (ImGui.BeginCombo("##pick", picked is null ? "Choose one mod" : modList.GetValueOrDefault(picked, picked)))
         {
             foreach (var (dir, name) in modList.OrderBy(m => m.Value, StringComparer.OrdinalIgnoreCase))
@@ -165,12 +227,12 @@ internal sealed class MainWindow : Window
         ImGui.SameLine();
         using (ImRaii.Disabled(app.Busy || picked is null || modsRoot is null))
         {
-            if (ImGui.Button("Scan this mod") && picked is not null)
+            if (MaterialKos.Button("Scan this mod", MaterialButton.Tonal, FontAwesomeIcon.Search) && picked is not null)
                 app.StartScan("Scanning one mod", modsRoot!, [(picked, modList.GetValueOrDefault(picked, picked))], replace: false);
         }
 
         ImGui.SameLine();
-        if (ImGui.SmallButton("Refresh list"))
+        if (MaterialKos.Button("Refresh list", MaterialButton.Text, FontAwesomeIcon.Sync))
             RefreshMods();
 
         var plans = app.Plans;
@@ -184,7 +246,7 @@ internal sealed class MainWindow : Window
         Kos.KeyValue("Can shrink", $"{plans.Sum(p => p.ChangeCount)} texture(s) in {plans.Count(p => p.ChangeCount > 0)} of {plans.Count} mod(s)");
         Kos.KeyValue("Disk saving", $"{Units.Bytes(plans.Sum(p => p.Saving))} (video memory about {Units.Bytes(plans.Sum(p => p.VramSaving))})");
         ImGui.TextDisabled("Mod by mod: use the Compress button on a mod's row.");
-        ImGui.Checkbox("Show mods with nothing to do", ref showIdle);
+        MaterialKos.Switch("Show mods with nothing to do", ref showIdle);
         ImGui.SetNextItemWidth(-1);
         ImGui.InputTextWithHint("##listfilter", "Filter mods", ref listFilter, 128);
 
@@ -230,7 +292,7 @@ internal sealed class MainWindow : Window
         try
         {
             var modOff = app.Config.IsModExcluded(dir);
-            if (ImGui.Checkbox("Never compress this mod", ref modOff))
+            if (MaterialKos.Switch("Never compress this mod", ref modOff))
                 app.EditRules(c => c.SetModExcluded(dir, modOff));
             foreach (var problem in plan.Scan.Problems.Take(5))
                 ImGui.TextColored(ImGuiColors.DalamudOrange, problem);
@@ -261,7 +323,7 @@ internal sealed class MainWindow : Window
                 ImGui.TableNextRow();
                 ImGui.TableNextColumn();
                 var skip = app.Config.IsExcluded(plan.Scan.ModDir, t.Entry.Rel);
-                if (ImGui.Checkbox($"##skip{t.Entry.Rel}", ref skip))
+                if (MaterialKos.Switch($"##skip{t.Entry.Rel}", ref skip))
                 {
                     var rel = t.Entry.Rel;
                     var dir = plan.Scan.ModDir;
@@ -340,7 +402,7 @@ internal sealed class MainWindow : Window
                 Kos.Callout(cannot, ImGuiColors.DalamudOrange);
             using (ImRaii.Disabled(confirmRoom is not null || app.CannotCompressReason() is not null || modsRoot is null))
             {
-                if (ImGui.Button("Back up and compress"))
+                if (MaterialKos.Button("Back up and compress", MaterialButton.Filled, FontAwesomeIcon.Compress))
                 {
                     app.StartApply(modsRoot!, plan);
                     ImGui.CloseCurrentPopup();
@@ -348,7 +410,7 @@ internal sealed class MainWindow : Window
             }
 
             ImGui.SameLine();
-            if (ImGui.Button("Cancel"))
+            if (MaterialKos.Button("Cancel", MaterialButton.Text))
                 ImGui.CloseCurrentPopup();
         }
         finally
@@ -379,19 +441,19 @@ internal sealed class MainWindow : Window
         Kos.KeyValue("Backups", $"{Units.Bytes(total)} of {app.Config.BackupCapGb} GB in {backups.Count} mod(s)");
         ImGui.ProgressBar(cap == 0 ? 0 : Math.Clamp((float)total / cap, 0, 1), new Vector2(-1, 0), string.Empty);
         ImGui.TextWrapped("Restore puts the original files back. Forget deletes a backup: the compressed files become the only copy.");
-        if (ImGui.SmallButton("Refresh"))
+        if (MaterialKos.Button("Refresh", MaterialButton.Text, FontAwesomeIcon.Sync))
             app.RefreshBackups();
-        ImGui.SameLine();
-        if (ImGui.SmallButton("Open backup folder"))
+        Ui.SameLineIfFits(Ui.ButtonWidth("Open backup folder", FontAwesomeIcon.FolderOpen));
+        if (MaterialKos.Button("Open backup folder", MaterialButton.Tonal, FontAwesomeIcon.FolderOpen))
             OpenFolder(store.Root);
 
         using (ImRaii.Disabled(app.CannotWriteReason() is not null || backups.Count == 0 || modsRoot is null))
         {
-            ImGui.SameLine();
-            if (ImGui.SmallButton("Restore all..."))
+            Ui.SameLineIfFits(Ui.ButtonWidth("Restore all...", FontAwesomeIcon.Undo));
+            if (MaterialKos.Button("Restore all...", MaterialButton.Tonal, FontAwesomeIcon.Undo))
                 openRestoreAll = true;
-            ImGui.SameLine();
-            if (ImGui.SmallButton("Forget oldest to fit the cap..."))
+            Ui.SameLineIfFits(Ui.ButtonWidth("Forget oldest to fit the cap...", FontAwesomeIcon.TrashAlt));
+            if (MaterialKos.Button("Forget oldest to fit the cap...", MaterialButton.Text, FontAwesomeIcon.TrashAlt))
             {
                 pruneList = BackupStore.PickPrune(backups, cap);
                 openPrune = true;
@@ -493,7 +555,7 @@ internal sealed class MainWindow : Window
             ImGui.TextUnformatted("The compressed files stay in the mod and become the only copy. This cannot be undone.");
             using (ImRaii.Disabled(app.Busy))
             {
-                if (ImGui.Button("Forget"))
+                if (MaterialKos.Button("Forget", MaterialButton.Filled, FontAwesomeIcon.TrashAlt))
                 {
                     app.StartForget(forgetDirs);
                     ImGui.CloseCurrentPopup();
@@ -501,7 +563,7 @@ internal sealed class MainWindow : Window
             }
 
             ImGui.SameLine();
-            if (ImGui.Button("Cancel"))
+            if (MaterialKos.Button("Cancel", MaterialButton.Text))
                 ImGui.CloseCurrentPopup();
         }
         finally
@@ -526,7 +588,7 @@ internal sealed class MainWindow : Window
             ImGui.TextUnformatted($"Put the original textures back in all {app.Backups.Count} mod(s)? Files changed since are skipped.");
             using (ImRaii.Disabled(app.CannotWriteReason() is not null || modsRoot is null || app.Store is null))
             {
-                if (ImGui.Button("Restore all"))
+                if (MaterialKos.Button("Restore all", MaterialButton.Filled, FontAwesomeIcon.Undo))
                 {
                     app.StartRestore(app.Store!, modsRoot!, app.Backups.Select(b => b.ModDir).ToList(), force: false);
                     ImGui.CloseCurrentPopup();
@@ -534,7 +596,7 @@ internal sealed class MainWindow : Window
             }
 
             ImGui.SameLine();
-            if (ImGui.Button("Cancel"))
+            if (MaterialKos.Button("Cancel", MaterialButton.Text))
                 ImGui.CloseCurrentPopup();
         }
         finally
@@ -570,7 +632,7 @@ internal sealed class MainWindow : Window
                 ImGui.TextUnformatted("Their compressed files become the only copy. This cannot be undone.");
                 using (ImRaii.Disabled(app.Busy))
                 {
-                    if (ImGui.Button("Forget these"))
+                    if (MaterialKos.Button("Forget these", MaterialButton.Filled, FontAwesomeIcon.TrashAlt))
                     {
                         app.StartForget(pruneList.Select(b => b.ModDir).ToList());
                         ImGui.CloseCurrentPopup();
@@ -580,7 +642,7 @@ internal sealed class MainWindow : Window
                 ImGui.SameLine();
             }
 
-            if (ImGui.Button("Cancel"))
+            if (MaterialKos.Button("Cancel", MaterialButton.Text))
                 ImGui.CloseCurrentPopup();
         }
         finally

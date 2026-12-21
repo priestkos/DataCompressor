@@ -87,6 +87,9 @@ public sealed class Configuration
     /// <summary>A note shown in Settings about how the import mapped (what changed from AetherPress's behaviour).</summary>
     public string? ImportNote { get; set; }
 
+    /// <summary>The family's frosted look: the game shows through the windows, blurred. Off by default.</summary>
+    public bool FrostedWindow { get; set; }
+
     public static RolePolicy DefaultDiffuse() => new() { Format = TargetFormat.Bc7, MaxSide = 0 };
 
     public static RolePolicy DefaultNormal() => new() { Format = TargetFormat.Keep, MaxSide = 0 };
