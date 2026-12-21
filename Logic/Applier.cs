@@ -90,7 +90,7 @@ internal static class Applier
     }
 
     public static async Task<ApplyResult> ApplyAsync(ModPlan plan, string modFolder, BackupStore store, ITexConverter converter,
-                                                     string stagingDir, Action<string>? progress, CancellationToken cancel)
+                                                     string stagingDir, Action<int, int, string>? progress, CancellationToken cancel)
     {
         Directory.CreateDirectory(stagingDir);
         var jobDir = Path.Combine(stagingDir, Guid.NewGuid().ToString("N"));
@@ -103,9 +103,11 @@ internal static class Applier
             {
                 cancel.ThrowIfCancellationRequested();
                 var t = changes[i];
-                progress?.Invoke($"{plan.Scan.ModName}: {i + 1}/{changes.Count} {t.Entry.Rel}");
+                progress?.Invoke(i, changes.Count, $"{plan.Scan.ModName}: {i + 1}/{changes.Count} {t.Entry.Rel}");
                 outcomes.Add(await ApplyFileAsync(plan.Scan, t, modFolder, store, converter, jobDir, cancel).ConfigureAwait(false));
             }
+
+            progress?.Invoke(changes.Count, changes.Count, $"{plan.Scan.ModName}: {changes.Count}/{changes.Count} done");
         }
         finally
         {

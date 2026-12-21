@@ -612,6 +612,10 @@ internal sealed class BackupStore(string root, bool legacy = false)
 
 internal static class Units
 {
+    /// <summary>"1 mod", "2 mods": a count with its noun in the right number.</summary>
+    public static string Count(int n, string one, string many) =>
+        n.ToString(System.Globalization.CultureInfo.InvariantCulture) + " " + (n == 1 ? one : many);
+
     public static string Bytes(long bytes)
     {
         var b = Math.Abs((double)bytes);

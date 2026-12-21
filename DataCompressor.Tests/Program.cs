@@ -466,6 +466,7 @@ try
     Check("room-cap", BackupStore.CheckRoom(9_000, 2_000, 10_000, 10L << 30, 100)?.Contains("cap") == true);
     Check("room-disk", BackupStore.CheckRoom(0, 1L << 30, 100L << 30, 1L << 30, 1L << 20)?.Contains("disk") == true);
     Check("units", Units.Bytes(5_592_512) == "5.3 MB" && Units.Bytes(3L << 30) == "3.00 GB" && Units.Bytes(-2048) == "-2 KB");
+    Check("units-count", Units.Count(1, "mod", "mods") == "1 mod" && Units.Count(0, "mod", "mods") == "0 mods" && Units.Count(2, "mod", "mods") == "2 mods");
 
     // ---- Apply end to end (fake converter) --------------------------------------------------------------------------
     var staging = Path.Combine(scratch, "staging");
@@ -490,7 +491,12 @@ try
     aConfig.Normal = new RolePolicy { Format = TargetFormat.Keep, MaxSide = 256 };
     var aPlan = Planner.PlanMod(ModScanner.Scan(aMods, "AMod", "A Mod", CancellationToken.None), aConfig);
     Check("apply-plan-3", aPlan.ChangeCount == 3, string.Join(",", aPlan.Textures.Select(t => t.Entry.Rel + ":" + t.Reason)));
-    var result = await Applier.ApplyAsync(aPlan, aFolder, aStore, conv, staging, null, CancellationToken.None);
+    var steps = new List<(int Done, int Total, string Text)>();
+    var result = await Applier.ApplyAsync(aPlan, aFolder, aStore, conv, staging, (d, n, s) => steps.Add((d, n, s)), CancellationToken.None);
+    Check("apply-progress-counts", string.Join(",", steps.Select(p => p.Done + "/" + p.Total)) == "0/3,1/3,2/3,3/3",
+          string.Join(" | ", steps));
+    Check("apply-progress-text", steps[0].Text.StartsWith("A Mod: 1/3 ", StringComparison.Ordinal) && steps[^1].Text == "A Mod: 3/3 done",
+          string.Join(" | ", steps.Select(p => p.Text)));
     Check("apply-written-3", result.Written == 3 && result.Failed == 0, string.Join(" | ", result.Files.Select(f => f.Rel + ": " + f.Message)));
     var newD = TexFile.ReadInfo(Path.Combine(aFolder, "t", "a_d.tex"), out _)!;
     Check("apply-diffuse-bc7", newD.Format == TexFile.Bc7 && newD.Width == 256 && newD.IsRegular);

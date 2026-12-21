@@ -324,10 +324,10 @@ public sealed class DataCompressorPlugin : IDalamudPlugin
         var mods = Penumbra.Mods();
         var backups = SafeBackups();
         Print($"Penumbra: {Penumbra.Problem ?? "OK"} (API {Penumbra.Version.Breaking}.{Penumbra.Version.Feature}); mod folder: {dir ?? "unknown"}; " +
-              $"{mods.Count} mods; AetherPress loaded: {(AetherPressLoaded ? "yes, writing blocked" : "no")}; " +
+              $"{Units.Count(mods.Count, "mod", "mods")}; AetherPress loaded: {(AetherPressLoaded ? "yes, writing blocked" : "no")}; " +
               $"backup folder: {Config.BackupFolder ?? "none chosen (compressing is off)"}; " +
-              $"backups: {backups.Count} mods, {Units.Bytes(backups.Sum(b => b.Bytes))} of {Config.BackupCapGb} GB; " +
-              $"old location: {SafeList(OldStore).Count} mods; " +
+              $"backups: {Units.Count(backups.Count, "mod", "mods")}, {Units.Bytes(backups.Sum(b => b.Bytes))} of {Config.BackupCapGb} GB; " +
+              $"old location: {Units.Count(SafeList(OldStore).Count, "mod", "mods")}; " +
               $"settings imported: {Config.ImportedFrom ?? "no"}.");
     }
 
@@ -602,12 +602,18 @@ public sealed class DataCompressorPlugin : IDalamudPlugin
         ct.ThrowIfCancellationRequested();
         if (AetherPressLoaded)
             throw new OperationCanceledException();
-        JobTotal = 1;
+        JobDone = 0;
+        JobTotal = Math.Max(1, plan.ChangeCount);
         var folder = Path.Combine(modsRoot, plan.Scan.ModDir);
         ApplyResult result;
         try
         {
-            result = await Applier.ApplyAsync(plan, folder, store, Penumbra, StagingDir, s => JobText = s, ct).ConfigureAwait(false);
+            result = await Applier.ApplyAsync(plan, folder, store, Penumbra, StagingDir, (done, total, s) =>
+            {
+                JobDone = done;
+                JobTotal = total;
+                JobText = s;
+            }, ct).ConfigureAwait(false);
         }
         finally
         {
