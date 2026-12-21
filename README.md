@@ -136,6 +136,7 @@ the app, and this plugin tries to register the command again every second for up
 - **New installs** — *Do nothing*, *Ask* or *Automatic* (with *Turn on Automatic* / *Keep it off*).
 - **After a change** — redraw nobody, you (default) or everyone; Penumbra always reloads each changed mod.
 - **Imported** — what came over from AetherPress, if anything.
+- **Window** — *Frosted window* (off by default): the game shows through the window, blurred.
 
 ## Build
 
