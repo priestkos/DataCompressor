@@ -1,7 +1,7 @@
 <Project Sdk="Dalamud.NET.Sdk/15.0.0">
   <PropertyGroup>
     <Version>1.0.0</Version>
-    <Description>Shrinks the textures of your installed Penumbra mods, one mod at a time, after a preview, with a backup of every file it replaces in a folder you choose. Plain diffuse and normal textures become BC7 through Penumbra's own converter; already-compressed textures, masks, ID maps, body and face textures (while Protect body is on) and anything outside chara/ are left alone. Each file is checked, backed up and replaced in one step; Restore per mod or all. New installs: do nothing (default), ask, or compress automatically. A rewrite of AetherPress by ShaalaXIV (MIT). /dcomp opens the window.</Description>
+    <Description>Shrinks the textures of your installed Penumbra mods, one mod at a time, after a preview, with a backup of every file it replaces in a folder you choose. Plain diffuse and normal textures become BC7 through Penumbra's own converter; already-compressed textures, masks, ID maps, body and face textures (while Protect body is on) and anything outside chara/ are left alone. Each file is checked, backed up and replaced in one step; Restore per mod or all. New installs: do nothing (default), ask, or compress automatically. /dcomp opens the window.</Description>
     <OutputPath>bin\$(Configuration)\</OutputPath>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <LangVersion>latest</LangVersion>
