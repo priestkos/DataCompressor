@@ -1,0 +1,109 @@
+/* The family look in the mock-ups: a window in MaterialKos (KosLib) with the KosMos accent, dark scheme, as the
+   plugin pushes it (KosTheme.PushWindow(KosAccent.KosMos, material: true); frosted off, the default). M3 roles from
+   KosLib/src/MaterialKos.cs for KosMos: Primary #ffb3ad, SecondaryContainer #653c39, Tertiary #e8c08d, Surface
+   #0e131e, SurfaceContainerLow #171c26, SurfaceContainer #1b202a, SurfaceContainerHigh #252a35,
+   SurfaceContainerHighest #303540, OnSurface #dde2f1, OnSurfaceVariant #bec6dc, OutlineVariant #3f4759.
+   Same rules as Doorbell14's db14.css. Approximation, not a capture. */
+.mk-window {
+  position: absolute;
+  font: 13px "Segoe UI", system-ui, sans-serif;
+  color: #dde2f1;
+  background: rgba(14, 19, 30, 0.95);
+  border: 1px solid #3f4759;
+  border-radius: 12px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.55);
+  display: flex;
+  flex-direction: column;
+  line-height: 17px;
+}
+.mk-title { display: flex; align-items: center; gap: 8px; height: 25px; padding: 0 10px; background: #252a35; border-radius: 11px 11px 0 0; flex: none; }
+.mk-title .x { margin-left: auto; color: #bec6dc; }
+.mk-title .tb { color: #bec6dc; font-size: 12px; }
+.mk-title .tb + .x { margin-left: 10px; }
+.mk-title .tri { font-size: 9px; }
+.mk-body { padding: 8px 10px; flex: 1; display: flex; flex-direction: column; min-height: 0; position: relative; }
+.mk-window .dis { color: rgba(190, 198, 220, 0.78); }
+.mk-tabs { display: flex; gap: 4px; border-bottom: 1px solid #653c39; margin-bottom: 8px; flex: none; }
+.mk-tab { padding: 3px 10px; background: #1b202a; border-radius: 6px 6px 0 0; }
+.mk-tab.on { background: #653c39; }
+.mk-row { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; white-space: nowrap; position: relative; flex-wrap: wrap; }
+.mk-t { white-space: pre-wrap; margin-bottom: 4px; }
+.mk-sep { height: 1px; background: #3f4759; margin: 4px 0 6px; flex: none; }
+
+/* MaterialKos.Button: filled / tonal / outlined / text, FontAwesome icon before the label */
+.mb { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 13px; border-radius: 11px; white-space: nowrap; box-sizing: border-box; }
+.mb.filled { background: #ffb3ad; color: #000; }
+.mb.tonal { background: #653c39; color: #dde2f1; }
+.mb.outlined { border: 1px solid #3f4759; color: #ffb3ad; }
+.mb.text { color: #ffb3ad; }
+.mb.disabled { opacity: 0.5; }
+.mb.hover.filled { background: #ffc4bf; }
+.mb.hover.tonal { background: #7d5450; }
+.mb.hover.text, .mb.hover.outlined { background: rgba(255, 179, 173, 0.12); }
+.mb.active.filled { background: #ffd2ce; }
+.mb.active.tonal { background: #8e625d; }
+.mb.active.text, .mb.active.outlined { background: rgba(255, 179, 173, 0.2); }
+.mb .ic { font-size: 11px; width: 12px; text-align: center; }
+/* ImGui.SmallButton under the material theme: Button colour, frame rounding, no vertical padding */
+.mk-small { display: inline-block; padding: 0 5px; line-height: 17px; background: #653c39; border-radius: 6px; white-space: nowrap; }
+
+/* MaterialKos.Switch: M3 track and thumb, the label to its right */
+.sw { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.sw .track { position: relative; width: 36px; height: 22px; border-radius: 11px; box-sizing: border-box; flex: none; }
+.sw.on .track { background: #ffb3ad; }
+.sw.off .track { background: #303540; border: 2px solid #bec6dc; }
+.sw .thumb { position: absolute; top: 50%; border-radius: 50%; transform: translate(-50%, -50%); }
+.sw.on .thumb { left: 25px; width: 16.5px; height: 16.5px; background: #000; }
+.sw.off .thumb { left: 9px; width: 11px; height: 11px; background: #bec6dc; }
+.sw.disabled { opacity: 0.5; }
+
+/* Frames: input, combo, InputInt, slider */
+.fr { position: relative; display: inline-block; height: 22px; line-height: 22px; padding: 0 7px; background: #303540; border-radius: 6px; box-sizing: border-box; white-space: nowrap; overflow: hidden; flex: none; color: #dde2f1; }
+.fr.hint { color: rgba(190, 198, 220, 0.78); }
+.fr.combo { padding-right: 30px; }
+.fr.combo::after { content: "\25BC"; position: absolute; right: 0; top: 0; bottom: 0; width: 22px; font-size: 8px; text-align: center; background: #653c39; border-radius: 0 6px 6px 0; color: #dde2f1; }
+.fr.ro { color: rgba(190, 198, 220, 0.78); }
+.fr.multi { height: auto; line-height: 17px; padding: 3px 7px; white-space: pre-wrap; }
+.ii { display: inline-flex; gap: 4px; align-items: center; }
+.ii .s { display: inline-block; width: 22px; height: 22px; line-height: 22px; text-align: center; background: #653c39; border-radius: 6px; }
+.ii .s.active { background: #8e625d; }
+.popup { position: absolute; z-index: 50; padding: 4px 0; background: rgba(27, 32, 42, 0.98); border: 1px solid #3f4759; border-radius: 8px; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.6); }
+.popup div { padding: 1px 8px; white-space: nowrap; }
+.popup .sel { background: rgba(101, 60, 57, 0.55); }
+.popup .hover { background: #7d5450; }
+.help { color: rgba(190, 198, 220, 0.78); }
+
+/* Kos.Section: diamond, title in capitals in Primary, a rule fading to the right */
+.sec { display: flex; align-items: center; margin: 8px 0 6px; font: 12.5px "Cascadia Mono", Consolas, monospace; white-space: nowrap; flex: none; }
+.sec .dia { width: 7px; height: 7px; border: 1px solid #e8c08d; transform: rotate(45deg); margin: 0 9px 0 3px; position: relative; flex: none; }
+.sec .dia::after { content: ""; position: absolute; inset: 1.5px; background: #e8c08d; }
+.sec .title { color: #ffb3ad; }
+.sec .rule { flex: 1; height: 1px; margin-left: 8px; background: linear-gradient(90deg, #ffb3ad, rgba(232, 192, 141, 0)); }
+
+/* Kos.Callout: wrapped text in the colour, a bar down its left edge; Kos.EmptyState: centred muted text */
+.kcallout { border-left: 3px solid; padding-left: 8px; margin: 4px 0; white-space: normal; }
+.empty { text-align: center; color: rgba(190, 198, 220, 0.78); margin: 4px 0; }
+
+/* Kos.Card and Kos.KeyValue */
+.card { position: relative; background: #171c26; border: 1px solid #3f4759; border-radius: 8px; padding: 9px 12px; margin-bottom: 6px; flex: none; }
+.card::before { content: ""; position: absolute; top: -1px; left: 8px; right: 8px; height: 2px; background: linear-gradient(90deg, rgba(255,179,173,0), #ffb3ad 30%, #e8c08d 70%, rgba(232,192,141,0)); }
+.kv { display: flex; margin-bottom: 4px; }
+.kv .k { color: rgba(190, 198, 220, 0.78); }
+.kv .v { margin-left: auto; white-space: nowrap; }
+
+/* ImGui tables and children under the theme: TableHeaderBg = SurfaceContainerHigh, borders OutlineVariant */
+.mk-tbl { border: 1px solid #3f4759; border-collapse: collapse; width: 100%; flex: none; font-size: 13px; }
+.mk-tbl th { background: #252a35; text-align: left; font-weight: normal; padding: 2px 6px; border: 1px solid rgba(63, 71, 89, 0.5); white-space: nowrap; }
+.mk-tbl td { padding: 2px 6px; border-left: 1px solid rgba(63, 71, 89, 0.5); white-space: nowrap; overflow: hidden; }
+.mk-tbl tr:nth-child(even) td { background: rgba(221, 226, 241, 0.04); }
+.mk-tbl tr.sel td { background: rgba(101, 60, 57, 0.55); }
+.mk-child { border: 1px solid #3f4759; border-radius: 12px; padding: 4px 8px; overflow: hidden; }
+.mk-hdr { height: 22px; line-height: 22px; padding: 0 6px; background: rgba(101, 60, 57, 0.55); border-radius: 6px; margin-bottom: 4px; flex: none; }
+.mk-hdr .arr { font-size: 9px; margin-right: 6px; }
+.mk-seg { display: inline-flex; height: 22px; background: #303540; border-radius: 6px; overflow: hidden; }
+.mk-seg span { padding: 0 10px; line-height: 22px; color: rgba(190, 198, 220, 0.78); }
+.mk-seg span.on { background: #7d5450; color: #dde2f1; outline: 1px solid rgba(255, 179, 173, 0.85); outline-offset: -1px; border-radius: 6px; }
+.mk-progress { position: relative; height: 22px; line-height: 22px; background: #303540; border-radius: 6px; overflow: hidden; text-align: center; flex: 1; }
+.mk-progress i { position: absolute; left: 0; top: 0; bottom: 0; background: #ffb3ad; border-radius: 6px; }
+.mk-progress span { position: relative; }
+.mk-tip { position: absolute; z-index: 60; padding: 4px 8px; background: rgba(27, 32, 42, 0.98); border: 1px solid #3f4759; border-radius: 8px; white-space: pre-wrap; box-shadow: 0 6px 18px rgba(0,0,0,.6); max-width: 360px; }

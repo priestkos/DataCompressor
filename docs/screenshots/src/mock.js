@@ -76,10 +76,20 @@
   const backupRow = (name, when) => { const p = planOf(name, []); return { name, files: p.count, bytes: p.originals, when }; };
 
   // ---------------------------------------------------------------- widgets
+  // ImGui.SmallButton (still used for the per-row buttons): Button colour and FrameRounding under the theme.
   const btn = (label, cls = "", id = "") => `<span class="btn${cls ? " " + cls : ""}"${id ? ` id="${id}"` : ""}>${esc(label)}</span>`;
-  const iconBtn = (icon, label, cls = "", id = "") => `<span class="btn${cls ? " " + cls : ""}"${id ? ` id="${id}"` : ""}><span class="ico">${icon}</span>${esc(label)}</span>`;
-  const check = (on, label, id = "") => `<span class="check${on ? " on" : ""}"${id ? ` id="${id}"` : ""}><span class="box"></span>${label ? `<span>${esc(label)}</span>` : ""}</span>`;
+  // MaterialKos.Button(label, kind, FontAwesomeIcon) from kos.js; cls "off" = ImRaii.Disabled, "hot" = hovered.
+  const mb = (label, kind, icon, cls = "", id = "") => window.KOS.btn(label, kind, icon, { id: id || undefined, off: /\boff\b/.test(cls), state: /\bhot\b/.test(cls) ? "hover" : undefined });
+  // MaterialKos.Switch(label, ref on)
+  const check = (on, label, id = "") => window.KOS.sw(label, on, { id: id || undefined });
   const combo = (label, style = "flex:1") => `<span class="combo" style="${style}"><span>${esc(label)}</span><span class="arr">&#x25BC;</span></span>`;
+  // Ui.ComboWidth: the widest option + 2 x FramePadding.X + the arrow button (frame height); measured in the mock's font.
+  const measure = (() => { const c = document.createElement("canvas").getContext("2d"); c.font = '13.5px "Segoe UI", "Noto Sans", system-ui, sans-serif'; return (t) => c.measureText(t).width; })();
+  const comboW = (options) => Math.ceil(Math.max(...options.map(measure)) + 2 * 7 + 23);
+  const FORMAT_NAMES = ["Keep as it is", "BC7 (plain BGRA only)"];          // SettingsWindow.FormatNames
+  const SIDE_NAMES = ["Any size", "4096", "2048", "1024", "512"];             // SettingsWindow.SideNames
+  const INSTALL_NAMES = ["Do nothing", "Ask (notify, preview on request)", "Automatic (backs up, then compresses)"];
+  const REDRAW_NAMES = ["Nobody", "Me", "Everyone"];
   const section = (title) => `<div class="section"><span class="dia"></span><span>${esc(title.toUpperCase())}</span><span class="rule"></span></div>`; // Kos.Section, no flair
   const kv = (k, v) => `<div class="kv"><span class="dis">${esc(k)}</span><span>${esc(v)}</span></div>`;             // Kos.KeyValue
   const callout = (text, colour) => `<div class="callout" style="color:${colour}">${esc(text)}</div>`;                // Kos.Callout
@@ -89,16 +99,18 @@
 
   function win(o) {
     return `<div class="win${o.inactive ? " inactive" : ""}${o.cls ? " " + o.cls : ""}" id="${o.id || ""}" style="left:${o.x}px;top:${o.y}px;width:${o.w}px;${o.h ? `height:${o.h}px;` : ""}${o.style || ""}">` +
-      `<div class="title">${o.modal ? "" : `<span class="coll">&#x25BC;</span>`}<span class="ttl">${esc(o.title)}</span><span class="x">&#x2715;</span></div>` +
+      `<div class="title">${o.modal ? "" : `<span class="coll">&#x25BC;</span>`}<span class="ttl">${esc(o.title)}</span>` +
+      (o.titleButtons || []).map((b) => `<span class="tb"${b.id ? ` id="${b.id}"` : ""}>${window.KOS.ICON[b.icon]}</span>`).join("") + `<span class="x">&#x2715;</span></div>` +
       `<div class="body">${o.body}</div>${o.modal ? "" : `<div class="grip"></div>`}</div>`;
   }
 
   // ---------------------------------------------------------------- MainWindow
   // DrawStatus: (no AetherPress, Penumbra OK, a folder chosen) then the job's progress bar + Cancel, or LastResult.
   function status(st) {
-    let h = "";
+    // DrawSettingsButton: always there, right-aligned on the first row (Tonal, Cog)
+    let h = `<div class="row" style="justify-content:flex-end">${mb("Settings", "tonal", "Cog", st.hot === "settings" ? "hot" : "", "b-settings")}</div>`;
     if (!st.folder) h += `<div class="row">${callout("Choose a backup folder in Settings first. Nothing is compressed until one is chosen; scanning and previews still work.", "var(--orange)").replace('class="callout"', 'class="callout" style="flex:1;margin:0"')}${btn("Settings", "small")}</div>`;
-    if (st.busy) h += `<div class="row">${pbar(st.busy.frac, st.busy.text, "flex:1")}${btn("Cancel")}</div>`;
+    if (st.busy) h += `<div class="row">${pbar(st.busy.frac, st.busy.text, "flex:1")}${mb("Cancel", "tonal", "Stop")}</div>`;
     else if (st.lastResult) h += `<div class="wrap">${esc(st.lastResult)}</div>`;
     return h;
   }
@@ -107,8 +119,9 @@
     const list = st.plans;
     let h = section("Scan") +
       `<div class="wrap">Scanning only reads. Each mod is compressed on its own, only after you confirm it, and every file replaced is backed up first.</div>` +
-      `<div class="row">${iconBtn("&#x1F455;&#xFE0E;", "Scan what I'm wearing", st.busy ? "off" : "", "b-worn")}${iconBtn("&#x1F50D;&#xFE0E;", "Scan all mods", (st.busy ? "off" : "") + (st.hot === "b-all" ? " hot" : ""), "b-all")}${btn("Clear list", st.busy ? "off" : "")}</div>` +
-      `<div class="row"><span class="field hint" style="width:200px">Find a mod</span>${combo("Choose one mod")}${btn("Scan this mod", "off")}${btn("Refresh list", "small")}</div>` +
+      `<div class="row">${mb("Scan what I'm wearing", "filled", "Tshirt", st.busy ? "off" : "", "b-worn")}${mb("Scan all mods", "tonal", "Search", (st.busy ? "off" : "") + (st.hot === "b-all" ? " hot" : ""), "b-all")}${mb("Clear list", "text", "Eraser", st.busy ? "off" : "")}</div>` +
+      // PickWidth: the widest mod name (or "Choose one mod"), a fixed width, so it never stretches across the row
+      `<div class="row"><span class="field hint" style="width:200px">Find a mod</span>${combo("Choose one mod", `width:${comboW(MODS.map((m) => m.dir).concat(NEW_MODS, ["Choose one mod"]))}px`)}${mb("Scan this mod", "tonal", "Search", "off")}${mb("Refresh list", "text", "Sync")}</div>` +
       section("Preview");
     if (!list.length) return h + empty("Scan something to see what can shrink.");
     const n = list.reduce((a, p) => a + p.count, 0), m = list.filter((p) => p.count > 0).length, sv = list.reduce((a, p) => a + p.saving, 0);
@@ -127,7 +140,7 @@
       if (!open) continue;
       const tex = [...p.textures].sort((a, b) => (b.saving || 0) - (a.saving || 0) || a.rel.localeCompare(b.rel));
       h += `<div class="indent"><div class="row">${check(false, "Never compress this mod")}</div>` +
-        `<table class="itable" id="t-${key}"><colgroup><col style="width:38px"><col style="width:27.27%"><col style="width:9.09%"><col style="width:18.18%"><col style="width:18.18%"><col></colgroup>` +
+        `<table class="itable" id="t-${key}"><colgroup><col style="width:48px"><col style="width:27.27%"><col style="width:9.09%"><col style="width:18.18%"><col style="width:18.18%"><col></colgroup>` +
         `<tr><th>Skip</th><th>Texture</th><th>Role</th><th>Now</th><th>After</th><th>Why</th></tr>` +
         tex.map((t) => `<tr id="r-${t.rel.replace(/\W+/g, "-")}"><td>${check(false, "")}</td><td>${esc(t.rel)}</td><td>${esc(t.role)}</td><td>${esc(`${t.fmt} ${t.side}x${t.side}, ${bytes(t.size)}`)}</td>` +
           (t.change ? `<td class="green">${esc(`${t.newFmt} ${t.side}x${t.side}, ${bytes(t.newSize)}`)}</td><td>${esc(`-${bytes(t.saving)}: ${t.why}`)}</td>`
@@ -145,7 +158,7 @@
       kv("Backups", `${bytes(total)} of ${CAP} GB in ${rows.length} mod(s)`) +
       `<div style="margin-bottom:4px">${pbar(frac, "")}</div>` +
       `<div class="wrap">Restore puts the original files back. Forget deletes a backup: the compressed files become the only copy.</div>` +
-      `<div class="row tight">${btn("Refresh", "small")}${btn("Open backup folder", "small")}${btn("Restore all...", "small")}${btn("Forget oldest to fit the cap...", "small")}</div>` +
+      `<div class="row">${mb("Refresh", "text", "Sync")}${mb("Open backup folder", "tonal", "FolderOpen")}${mb("Restore all...", "tonal", "Undo", rows.length ? "" : "off")}${mb("Forget oldest to fit the cap...", "text", "TrashAlt", rows.length ? "" : "off")}</div>` +
       (rows.length === 0 ? empty("No backups. Every compressed mod gets one here.") :
         `<table class="itable"><colgroup><col style="width:30%"><col style="width:10%"><col style="width:10%"><col style="width:20%"><col></colgroup>` +
         `<tr><th>Mod</th><th>Files</th><th>Originals</th><th>Last change</th><th></th></tr>` +
@@ -168,7 +181,7 @@
   }
 
   // The MainWindow Size is 820x600 (FirstUseEver); scenes that show the texture table use a wider window, as resized.
-  const mainWindow = (st, pos) => win({ id: "main", title: "DataCompressor", ...pos, body: mainBody(st), inactive: pos.inactive });
+  const mainWindow = (st, pos) => win({ id: "main", title: "DataCompressor", ...pos, body: mainBody(st), inactive: pos.inactive, titleButtons: [{ icon: "Cog", id: "tb-settings" }] });
 
   // DrawApplyDialog, numbers frozen when it opens (BeginApply): NewBackupBytes = the planned originals not backed up yet.
   function applyDialog(name, opts = {}) {
@@ -176,7 +189,7 @@
     const body = `<div class="wrap" style="margin-bottom:2px">${esc(`${p.name}: ${p.count} texture(s); disk saving ${bytes(p.saving)}.`)}</div>` +
       `<div class="wrap" style="margin-bottom:2px">${esc(`First, ${bytes(p.originals)} of originals are copied to ${STORE} (cap ${CAP} GB).`)}</div>` +
       `<div class="wrap">Each file is replaced in one step only after its backup is checked. Penumbra then reloads the mod.</div>` +
-      `<div class="row" style="margin:6px 0 0">${btn("Back up and compress", opts.hot ? "hot" : "", "b-apply")}${btn("Cancel")}</div>`;
+      `<div class="row" style="margin:6px 0 0">${mb("Back up and compress", "filled", "Compress", opts.hot ? "hot" : "", "b-apply")}${mb("Cancel", "text")}</div>`;
     return `<div class="dim" style="opacity:${opts.alpha ?? 1}"></div>` +
       win({ id: "apply", title: "Compress this mod?", modal: true, cls: "modal", x: opts.x ?? 365, y: opts.y ?? 300, w: 590, body, style: `opacity:${opts.alpha ?? 1}` });
   }
@@ -185,30 +198,34 @@
   function settingsBody(st) {
     const folderSet = !!st.folder;
     const blocked = st.backupCount > 0 ? `Restore or forget the ${st.backupCount} ${st.backupCount === 1 ? "backup" : "backups"} first. Backups are never moved; they stay in the folder they were made in.` : null;
-    const rule = (label, fmt, side) => `<tr><td>${esc(label)}</td><td>${combo(fmt, "width:100%")}</td><td>${combo(side, "width:100%")}</td></tr>`;
+    // ##rules: SizingFixedFit, fixed columns; each combo exactly Ui.ComboWidth of its own options (no creeping)
+    const fw = comboW(FORMAT_NAMES), sw = comboW(SIDE_NAMES);
+    const rule = (label, fmt, side) => `<tr><td>${esc(label)}</td><td>${combo(fmt, `width:${fw}px`)}</td><td>${combo(side, `width:${sw}px`)}</td></tr>`;
     return section("Backup folder") +
       `<div class="wrap">Every original is copied before its mod is changed, into a "DataCompressor backups" folder inside the folder you choose (one sub-folder per mod); nothing else in your folder is touched. It must be outside the Penumbra mod folder, the game folder and the plugin's config folder.</div>` +
       `<div class="row"><span class="field" style="flex:1">${esc(st.folder || "(none chosen)")}</span></div>` +
       (folderSet ? "" : callout("No backup folder: nothing can be compressed until you choose one. Scanning and previews still work.", "var(--orange)")) +
-      `<div class="row">${btn(folderSet ? "Change folder..." : "Choose folder...", blocked ? "off" : "")}${folderSet ? btn("Clear", blocked ? "off" : "") : ""}</div>` +
+      `<div class="row">${mb(folderSet ? "Change folder..." : "Choose folder...", "tonal", "FolderOpen", blocked ? "off" : "")}${folderSet ? mb("Clear", "text", null, blocked ? "off" : "") : ""}</div>` +
       (blocked && folderSet ? `<div class="wrap dis">${esc(blocked)}</div>` : "") +
       section("Rules") +
       `<div class="wrap">Plain BGRA can become BC7 (a quarter of the size). Textures that are already compressed are never re-encoded. A size limit drops the largest stored mip levels, so the smaller copies the author shipped are kept byte for byte.</div>` +
-      `<table class="itable plain" style="margin-bottom:4px"><colgroup><col style="width:38%"><col style="width:36%"><col></colgroup><tr><th>Texture</th><th>Format</th><th>Largest side</th></tr>` +
+      `<table class="itable plain" style="margin-bottom:4px;width:auto;table-layout:auto"><tr><th>Texture</th><th>Format</th><th>Largest side</th></tr>` +
       rule("Diffuse (_d, _base)", "BC7 (plain BGRA only)", "Any size") + rule("Normal (_n, _norm)", "Keep as it is", "Any size") + `</table>` +
       `<div class="wrap">Masks (_m, _mask, legacy _s) are always kept uncompressed.</div>` +
       `<div class="wrap dis">ID maps (_id), UI, VFX and world textures are never touched.</div>` +
       `<div class="row">${check(true, "Protect body, skin, face and hair")}</div>` +
       section("New installs") +
-      `<div class="row">${combo(st.installLabel || "Do nothing")}</div>` +
+      `<div class="row">${combo(st.installLabel || "Do nothing", `width:${comboW(INSTALL_NAMES)}px`)}</div>` +
       section("After a change") +
-      `<div class="row"><span>Redraw</span>${combo("Me", "width:160px")}</div>` +
+      `<div class="row"><span>Redraw</span>${combo("Me", `width:${comboW(REDRAW_NAMES)}px`)}</div>` +
       `<div class="wrap dis">Penumbra always reloads each changed mod; the redraw shows the new textures at once.</div>` +
       section("Backups") +
       `<div class="row"><span>Cap (GB)</span><span class="input"><span class="val" style="width:${140 - 2 * 23 - 8}px">${CAP}</span><span class="pm">-</span><span class="pm">+</span></span></div>` +
       `<div class="wrap dis">A run that would take the backups in your folder past the cap is refused.</div>` +
+      section("Window") +
+      `<div class="row">${check(!!st.frosted, "Frosted window")}<span class="dis">(?)</span></div>` +
       section("About") +
-      `<div class="wrap dis">Based on AetherPress by ShaalaXIV (MIT), rewritten. Conversion is done by Penumbra; nothing is bundled.</div>`;
+      `<div class="wrap dis">Conversion is done by Penumbra; nothing is bundled.</div>`;
   }
   const settingsWindow = (st, pos) => win({ id: "settings", title: "DataCompressor Settings", ...pos, body: settingsBody(st) });
 
@@ -240,5 +257,5 @@
   }
 
   window.DC = { fitScroll, esc, bytes, plans, planOf, MODS, NEW_MODS, FOLDER, STORE, CAP, backupRow, win, mainWindow, mainBody, applyDialog,
-    settingsWindow, toast, probeLine, scanResult, applyResult, btn };
+    settingsWindow, toast, probeLine, scanResult, applyResult, btn, mb };
 })();
