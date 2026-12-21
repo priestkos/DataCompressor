@@ -163,7 +163,7 @@ alone, links refused, resumable restore, atomic writes, apply with a stand-in co
 settings import, and the import of KosHome's settings file with the type allowlist.
 
 ```
-dotnet run --project DataCompressor.Tests/DataCompressor.Tests.csproj -c Release    # 274 checks
+dotnet run --project DataCompressor.Tests/DataCompressor.Tests.csproj -c Release    # 277 checks
 ```
 
 ## Limits
