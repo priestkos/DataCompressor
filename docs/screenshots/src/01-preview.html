@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Mock-up: the Preview tab after a scan</title>
+    <link rel="stylesheet" href="common.css" />
+  </head>
+  <body>
+    <div class="game-backdrop"></div>
+    <div class="mockup-banner">Mock-up</div>
+    <div class="scene-label">Preview after <b>Scan all mods</b>: per texture its role, size now and after, saving and why (the mask stays unchanged); one Compress... per mod (window widened)</div>
+    <div id="root"></div>
+    <script src="mock.js"></script>
+    <script>
+      const root = document.getElementById("root");
+      // Places an ImGui tooltip just below-right of the hovered item, as SetTooltip does.
+      const tip = (sel, text, dx = 16, dy = 18) => {
+        const r = document.querySelector(sel).getBoundingClientRect();
+        root.insertAdjacentHTML("beforeend", `<div class="tooltip" style="left:${r.left + dx}px;top:${r.bottom + dy - 14}px">${DC.esc(text)}</div>`);
+      };
+      const st = { tab: "preview", plans: DC.plans([]), open: ["Lace Evening Coat"], folder: DC.FOLDER, lastResult: DC.scanResult([]),
+        backups: [], newInstalls: [], onInstall: "Off", hot: "c-silver-hoop-earrings" };
+      root.innerHTML = DC.mainWindow(st, { x: 20, y: 54, w: 1150, h: 590 });
+      tip("#c-silver-hoop-earrings", "Shows this mod's totals and asks before writing.");
+    </script>
+  </body>
+</html>

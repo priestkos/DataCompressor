@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Mock-up: Compress this mod? confirmation</title>
+    <link rel="stylesheet" href="common.css" />
+  </head>
+  <body>
+    <div class="game-backdrop"></div>
+    <div class="mockup-banner">Mock-up</div>
+    <div class="scene-label"><b>Compress...</b> on one mod: its totals, the originals copied to the backup folder first (cap 25 GB), then Back up and compress or Cancel</div>
+    <div id="root"></div>
+    <script src="mock.js"></script>
+    <script>
+      const root = document.getElementById("root");
+      // Places an ImGui tooltip just below-right of the hovered item, as SetTooltip does.
+      const tip = (sel, text, dx = 16, dy = 18) => {
+        const r = document.querySelector(sel).getBoundingClientRect();
+        root.insertAdjacentHTML("beforeend", `<div class="tooltip" style="left:${r.left + dx}px;top:${r.bottom + dy - 14}px">${DC.esc(text)}</div>`);
+      };
+      const st = { tab: "preview", plans: DC.plans([]), open: ["Lace Evening Coat"], folder: DC.FOLDER, lastResult: DC.scanResult([]),
+        backups: [], newInstalls: [], onInstall: "Off" };
+      root.innerHTML = DC.mainWindow(st, { x: 20, y: 54, w: 1150, h: 590 }) + DC.applyDialog("Lace Evening Coat");
+      // A modal opens centred on the screen.
+      const m = document.getElementById("apply"), r = m.getBoundingClientRect();
+      m.style.left = Math.round((1280 - r.width) / 2) + "px"; m.style.top = Math.round((720 - r.height) / 2) + "px";
+    </script>
+  </body>
+</html>

@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Mock-up: DataCompressor walkthrough</title>
+    <link rel="stylesheet" href="../../screenshots/src/common.css" />
+    <style>
+      .caption {
+        position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 9998;
+        padding: 7px 18px; font-size: 15px; font-weight: 600; color: #fff; white-space: nowrap;
+        background: rgba(0, 0, 0, 0.75); border-bottom: 3px solid #f5c842; border-radius: 4px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="game-backdrop"></div>
+    <div class="mockup-banner">Mock-up</div>
+    <div id="root"></div>
+    <div id="overlay"></div>
+    <div class="caption" id="cap"></div>
+    <div class="cursor" id="cursor"><svg viewBox="0 0 22 22"><path d="M2 1 L2 18 L6.5 13.8 L9.6 20.5 L12.6 19.2 L9.6 12.6 L15.8 12.6 Z" fill="#fff" stroke="#000" stroke-width="1.3" stroke-linejoin="round"/></svg></div>
+    <div class="ripple" id="ripple" style="display:none"></div>
+    <script src="../../screenshots/src/mock.js"></script>
+    <script>
+      // One DataCompressor main window (MainWindow, widened), driven through the plugin's real sequence:
+      // Scan all mods (StartScan: "Scanning i/n: name", JobDone/JobTotal) -> LastResult -> open a mod -> Compress...
+      // (DrawApplyDialog) -> Back up and compress (StartApply: "Compressing <mod>", then Applier's "<mod>: 1/1 <rel>";
+      // JobTotal 1, JobDone 0) -> LastResult + Success notification, re-planned list -> Backups tab.
+      const POS = { x: 20, y: 54, w: 1150, h: 590 };
+      const COAT = "Lace Evening Coat";
+      const SCAN_ORDER = DC.MODS.map((m) => m.dir).sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase())); // OrderBy name, ignore case
+      const T = { scanClick: 1.3, scanEnd: 2.9, openClick: 3.7, applyHover: 6.6, applyClick: 7.0, confirmClick: 8.7, fileAt: 9.4, applyEnd: 10.6, tabClick: 12.2, restoreHover: 13.2 };
+      const CAPTIONS = [
+        [0, 2.9, "Scan: reading only, nothing is written"],
+        [2.9, 6.6, "Preview: each texture, what it becomes and why (masks are kept)"],
+        [6.6, 8.9, "Compress... one mod: its totals and backup space first"],
+        [8.9, 12.0, "Back up, replace in one step; Penumbra reloads the mod"],
+        [12.0, 15.01, "Backups: Restore or Forget, mod by mod"],
+      ];
+
+      function state(t) {
+        const done = t >= T.applyEnd ? [COAT] : [];
+        const st = { tab: t >= T.tabClick ? "backups" : "preview", folder: DC.FOLDER, newInstalls: [], onInstall: "Off",
+          backups: t >= T.applyEnd ? [DC.backupRow(COAT, "2026-12-21 20:14")] : [],
+          plans: t >= T.scanEnd ? DC.plans(done) : [], open: t >= T.openClick ? [COAT] : [], lastResult: "" };
+        if (t >= T.scanClick && t < T.scanEnd) {
+          const i = Math.min(2, Math.floor((t - T.scanClick) / ((T.scanEnd - T.scanClick) / 3)));
+          st.busy = { frac: i / 3, text: `Scanning ${i + 1}/3: ${SCAN_ORDER[i]}` };
+        } else if (t >= T.scanEnd && t < T.confirmClick) st.lastResult = DC.scanResult([]);
+        else if (t >= T.confirmClick && t < T.applyEnd) st.busy = { frac: 0, text: t < T.fileAt ? `Compressing ${COAT}` : `${COAT}: 1/1 coat/coat_d.tex` };
+        else if (t >= T.applyEnd) st.lastResult = DC.applyResult(COAT);
+        if (st.busy) st.folder = DC.FOLDER;
+        return st;
+      }
+
+      // Cursor path: [time, target]; a target is a selector (+ offset from its left edge) or a fixed point.
+      const PATH = [
+        [0, { x: 760, y: 520 }], [1.1, { sel: "#b-all" }], [2.9, { sel: "#b-all" }],
+        [3.5, { sel: "#n-lace-evening-coat", dx: 60 }], [4.3, { sel: "#n-lace-evening-coat", dx: 60 }],
+        [5.1, { sel: "#r-coat-coat_m-tex td:last-child", dx: 70 }], [5.9, { sel: "#r-coat-coat_m-tex td:last-child", dx: 70 }],
+        [6.5, { sel: "#c-lace-evening-coat" }], [7.2, { sel: "#c-lace-evening-coat" }],
+        [8.3, { sel: "#b-apply" }], [8.9, { sel: "#b-apply" }], [10.2, { x: 760, y: 470 }],
+        [11.6, { sel: "#tab-1" }], [12.3, { sel: "#tab-1" }], [13.1, { sel: "#restore-0" }], [15, { sel: "#restore-0" }],
+      ];
+      const CLICKS = [T.scanClick, T.openClick, T.applyClick, T.confirmClick, T.tabClick];
+
+      const root = document.getElementById("root"), overlay = document.getElementById("overlay");
+      const fade = (t, a, b, d = 0.3) => Math.max(0, Math.min(1, Math.min((t - a) / d, (b - t) / d)));
+
+      function draw(t, hot) {
+        const st = state(t);
+        st.hot = hot;
+        let html = DC.mainWindow(st, POS);
+        const modal = fade(t, T.applyClick, T.confirmClick + 0.25, 0.25);
+        if (modal > 0) html += DC.applyDialog(COAT, { alpha: modal, hot: hot === "b-apply" });
+        root.innerHTML = html; // static sample text, escaped by DC.esc
+        const m = document.getElementById("apply");
+        if (m) { const r = m.getBoundingClientRect(); m.style.left = Math.round((1280 - r.width) / 2) + "px"; m.style.top = Math.round((720 - r.height) / 2) + "px"; } // modals open centred
+        let over = "";
+        const toastA = fade(t, T.applyEnd, 99, 0.35);
+        if (toastA > 0) over += DC.toast("DataCompressor", DC.applyResult(COAT), "Success", `right:24px;bottom:70px;opacity:${toastA}`, 1 - (t - T.applyEnd) / 10);
+        overlay.innerHTML = over;
+      }
+
+      function tooltip(sel, text) {
+        const el = document.querySelector(sel);
+        if (!el) return;
+        const r = el.getBoundingClientRect();
+        overlay.insertAdjacentHTML("beforeend", `<div class="tooltip" style="left:${r.left + 16}px;top:${r.bottom + 4}px">${DC.esc(text)}</div>`);
+        const tip = overlay.lastElementChild, tr = tip.getBoundingClientRect();
+        if (tr.right > 1272) tip.style.left = 1272 - tr.width + "px"; // ImGui keeps a tooltip inside the screen
+      }
+
+      // Measure every selector target in the state of its own keyframe time.
+      const points = PATH.map(([time, tg]) => {
+        if (!tg.sel) return [time, tg];
+        draw(time, null);
+        const r = document.querySelector(tg.sel).getBoundingClientRect();
+        return [time, { x: tg.dx != null ? r.left + tg.dx : r.left + r.width / 2, y: r.top + r.height / 2 }];
+      });
+      window.__points = points;
+
+      const ease = (k) => (k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2);
+      function cursorAt(t) {
+        for (let i = 0; i < points.length - 1; i++) {
+          const [t0, a] = points[i], [t1, b] = points[i + 1];
+          if (t <= t1) { const k = ease(Math.max(0, (t - t0) / (t1 - t0))); return { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k }; }
+        }
+        return points[points.length - 1][1];
+      }
+
+      window.seekWalkthrough = function (t) {
+        // Hover state: the control under the cursor in each window of time.
+        const hot = t >= 1.0 && t < T.scanClick + 0.1 ? "b-all" : t >= 3.4 && t < 4.4 ? "n-lace-evening-coat"
+          : t >= 6.45 && t < T.applyClick ? "c-lace-evening-coat" : t >= 8.2 && t < T.confirmClick + 0.1 ? "b-apply"
+          : t >= 13.0 ? "restore-0" : null;
+        draw(t, hot);
+        if (t >= 6.5 && t < T.applyClick) tooltip("#c-lace-evening-coat", "Shows this mod's totals and asks before writing.");
+        if (t >= 13.3) tooltip("#restore-0", "Files changed since DataCompressor wrote them (a mod update) are skipped.");
+        const c = cursorAt(t);
+        const cur = document.getElementById("cursor");
+        cur.style.left = c.x - 2 + "px"; cur.style.top = c.y - 1 + "px";
+        const rip = document.getElementById("ripple");
+        const click = CLICKS.find((ct) => t >= ct && t < ct + 0.4);
+        if (click != null) { const k = (t - click) / 0.4; rip.style.display = "block"; rip.style.left = c.x + "px"; rip.style.top = c.y + "px"; rip.style.opacity = 1 - k; rip.style.transform = `scale(${0.5 + k})`; }
+        else rip.style.display = "none";
+        const cap = document.getElementById("cap");
+        const beat = CAPTIONS.find(([a, b]) => t >= a && t < b) || CAPTIONS[CAPTIONS.length - 1];
+        cap.textContent = beat[2];
+        cap.style.opacity = Math.min(1, fade(t, beat[0] === 0 ? -1 : beat[0], beat[1] >= 15 ? 99 : beat[1], 0.25) + 0.0001);
+      };
+      window.seekWalkthrough(0);
+    </script>
+  </body>
+</html>

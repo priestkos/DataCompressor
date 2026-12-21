@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Mock-up: /dcomp probe in chat</title>
+    <link rel="stylesheet" href="common.css" />
+  </head>
+  <body>
+    <div class="game-backdrop"></div>
+    <div class="mockup-banner">Mock-up</div>
+    <div class="scene-label"><b>/dcomp probe</b>: one read-only chat line about what DataCompressor can see (Penumbra, mods, backup folder, backups, old location, import)</div>
+    <div id="root"></div>
+    <div class="note" style="left: 870px; top: 80px; max-width: 380px"><code>/dcomp</code> opens the window, <code>/dcomp settings</code> the settings, and <code>/dcomp probe</code> prints this report. It writes nothing.</div>
+    <script src="mock.js"></script>
+    <script>
+      const root = document.getElementById("root");
+      // Places an ImGui tooltip just below-right of the hovered item, as SetTooltip does.
+      const tip = (sel, text, dx = 16, dy = 18) => {
+        const r = document.querySelector(sel).getBoundingClientRect();
+        root.insertAdjacentHTML("beforeend", `<div class="tooltip" style="left:${r.left + dx}px;top:${r.bottom + dy - 14}px">${DC.esc(text)}</div>`);
+      };
+      const st = { folder: DC.FOLDER, backups: [DC.backupRow("Lace Evening Coat", "2026-12-21 20:14")] };
+      root.innerHTML = DC.mainWindow({ ...st, tab: "backups", plans: [], lastResult: "", newInstalls: [], onInstall: "Off" }, { x: 20, y: 54, w: 820, h: 420, inactive: true }) +
+        `<div class="chat" style="left:20px;bottom:58px;width:760px"><div class="ln">${DC.esc(DC.probeLine(st))}</div></div>`;
+    </script>
+  </body>
+</html>

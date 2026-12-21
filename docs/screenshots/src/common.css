@@ -1,0 +1,168 @@
+/* DataCompressor mock-up chrome. The plugin's windows push no colours or styles and never apply a KosTheme preset
+   (KosTheme.Flair stays null), so they draw in Dalamud's stock dark ImGui look; the KosLib widgets (Kos.Section,
+   Kos.KeyValue, Kos.Callout, Kos.EmptyState, Kos.IconButton, Kos.Badge) fall back to plain theme colours. */
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --win: rgba(15, 15, 15, 0.94);       /* WindowBg */
+  --title: #0a0a0a;                    /* TitleBg */
+  --title-active: #294a7a;             /* TitleBgActive */
+  --frame: #1d2f49;                    /* FrameBg (0.16, 0.29, 0.48, 0.54) over the window */
+  --button: #23456d;                   /* Button (0.26, 0.59, 0.98, 0.40) over the window */
+  --header: #24476f;                   /* Header (tree node / selectable hover) */
+  --tab: #2a4f83;                      /* Tab */
+  --tab-active: #3369ad;               /* TabActive */
+  --check: #4296fa;                    /* CheckMark */
+  --text: #ffffff;
+  --dis: #808080;                      /* TextDisabled */
+  --sep: #3f3f47;                      /* Separator / Border */
+  --th: #303033;                       /* TableHeaderBg */
+  --tline: #3b3b40;                    /* TableBorderLight */
+  --hist: #e6b300;                     /* PlotHistogram: ProgressBar fill */
+  --popup: rgba(20, 20, 20, 0.96);     /* PopupBg */
+  --orange: #ffb500;                   /* ImGuiColors.DalamudOrange */
+  --red: #ff0000;                      /* ImGuiColors.DalamudRed */
+  --yellow: #ffff66;                   /* ImGuiColors.DalamudYellow */
+  --green: #00cc22;                    /* ImGuiColors.HealerGreen */
+  --line: 17px;
+  --fh: 23px;                          /* frame height: line + 2 * FramePadding.y */
+}
+
+html, body {
+  width: 1280px; height: 720px; overflow: hidden;
+  font-family: "Segoe UI", "Noto Sans", system-ui, sans-serif; font-size: 13.5px;
+  background: #0a0c10; color: var(--text);
+}
+body { position: relative; }
+
+.mockup-banner {
+  position: absolute; top: 12px; right: 12px; z-index: 9999;
+  padding: 6px 14px; font-size: 13px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase;
+  color: #1a1200; background: linear-gradient(135deg, #f5c842, #e8a020);
+  border: 2px solid #fff3; border-radius: 4px; box-shadow: 0 2px 12px rgba(0, 0, 0, 0.5);
+}
+.scene-label {
+  position: absolute; bottom: 12px; left: 12px; z-index: 9998; max-width: 900px;
+  padding: 5px 12px; font-size: 12px; font-weight: 600; line-height: 1.35; color: #eee;
+  background: rgba(0, 0, 0, 0.72); border-left: 3px solid #f5c842; border-radius: 3px;
+}
+
+/* Not a game capture: an illustrated, blurred field. */
+.game-backdrop {
+  position: absolute; inset: 0;
+  background:
+    radial-gradient(ellipse 38% 32% at 78% 28%, #5a4128 0%, transparent 70%),
+    radial-gradient(ellipse 48% 42% at 22% 72%, #1f3a52 0%, transparent 70%),
+    radial-gradient(ellipse 80% 60% at 50% 40%, #27324a 0%, transparent 70%),
+    linear-gradient(180deg, #19212e 0%, #0d1218 55%, #14100b 100%);
+}
+.game-backdrop::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: repeating-linear-gradient(0deg, transparent, transparent 2px, rgba(0,0,0,0.03) 2px, rgba(0,0,0,0.03) 4px);
+}
+
+.note {
+  position: absolute; max-width: 300px; padding: 10px 14px; font-size: 12.5px; line-height: 1.5; color: #ccc;
+  background: rgba(0, 0, 0, 0.72); border-left: 3px solid #f5c842; border-radius: 0 4px 4px 0; z-index: 5;
+}
+.note b { color: #fff; }
+.note code { font-family: Consolas, ui-monospace, monospace; font-size: 12px; color: #f5d28a; }
+
+/* ---------------------------------------------------------------- ImGui window */
+.win {
+  position: absolute; display: flex; flex-direction: column;
+  background: var(--win); border: 1px solid var(--sep); border-radius: 0;
+  box-shadow: 0 10px 36px rgba(0, 0, 0, 0.55);
+}
+.win .title {
+  flex: none; height: 23px; display: flex; align-items: center; gap: 6px; padding: 0 6px;
+  background: var(--title-active); line-height: 23px; white-space: nowrap;
+}
+.win.inactive .title { background: var(--title); }
+.win .title .coll { font-size: 10px; width: 14px; text-align: center; }
+.win .title .ttl { flex: 1; }
+.win .title .x { width: 16px; height: 16px; line-height: 15px; text-align: center; border-radius: 50%; font-size: 13px; }
+.win .body { position: relative; flex: 1; min-height: 0; padding: 8px; overflow: hidden; } /* the window clips; tooltips and popups are separate windows */
+.win .grip { position: absolute; right: 0; bottom: 0; width: 0; height: 0; border-style: solid; border-width: 0 0 14px 14px; border-color: transparent transparent #2a5a96 transparent; opacity: 0.6; }
+.win .scrollbar { position: absolute; right: 1px; width: 12px; border-radius: 6px; background: #4f4f4f; }
+
+/* ---------------------------------------------------------------- stock widgets */
+.wrap { line-height: var(--line); margin-bottom: 4px; }
+.dis { color: var(--dis); }
+.green { color: var(--green); }
+.row { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; min-height: var(--fh); }
+.row.tight { min-height: var(--line); }
+.btn { display: inline-flex; align-items: center; gap: 6px; height: var(--fh); padding: 0 6px; background: var(--button); border-radius: 0; white-space: nowrap; }
+.btn.small { height: var(--line); padding: 0 4px; }
+.btn.off { opacity: 0.5; }                   /* ImRaii.Disabled: DisabledAlpha */
+.btn.hot { background: #3d7fd1; }            /* ButtonHovered */
+.btn .ico { font-size: 12px; width: 14px; text-align: center; }
+.field { display: inline-block; height: var(--fh); line-height: var(--fh); padding: 0 4px; background: var(--frame); white-space: nowrap; overflow: hidden; }
+.field.hint { color: var(--dis); }
+.combo { display: inline-flex; align-items: center; height: var(--fh); background: var(--frame); white-space: nowrap; overflow: hidden; }
+.combo > span:first-child { flex: 1; padding: 0 4px; overflow: hidden; }
+.combo .arr { flex: none; width: var(--fh); height: var(--fh); line-height: var(--fh); text-align: center; background: var(--button); font-size: 10px; }
+.check { display: inline-flex; align-items: center; gap: 4px; height: var(--fh); white-space: nowrap; }
+.check .box { position: relative; width: var(--fh); height: var(--fh); background: var(--frame); flex: none; }
+.check.on .box::after { content: ""; position: absolute; left: 8px; top: 3px; width: 6px; height: 12px; border: solid var(--check); border-width: 0 3px 3px 0; transform: rotate(45deg); }
+.pbar { position: relative; height: var(--fh); background: var(--frame); overflow: hidden; }
+.pbar .fill { position: absolute; left: 0; top: 0; bottom: 0; background: var(--hist); }
+.pbar .txt { position: absolute; top: 0; line-height: var(--fh); white-space: nowrap; }
+.input { display: inline-flex; gap: 4px; }
+.input .val { width: 82px; height: var(--fh); line-height: var(--fh); padding: 0 4px; background: var(--frame); }
+.input .pm { width: var(--fh); height: var(--fh); line-height: var(--fh); text-align: center; background: var(--button); }
+
+.tabbar { display: flex; gap: 4px; height: 21px; margin: 4px 0 8px; border-bottom: 1px solid var(--tab-active); }
+.tab { padding: 0 8px; line-height: 21px; background: var(--tab); white-space: nowrap; border-radius: 4px 4px 0 0; }
+.tab.sel { background: var(--tab-active); }
+
+.tree { display: inline-block; width: 14px; text-align: center; font-size: 10px; }
+.pre { white-space: pre; }
+.node { display: flex; align-items: center; gap: 4px; flex: 1; min-width: 0; height: var(--line); }
+.node.hot { background: var(--header); }
+.indent { padding-left: 21px; }
+
+.itable { width: 100%; table-layout: fixed; border-collapse: collapse; line-height: var(--line); margin: 2px 0 6px; }
+.itable th { text-align: left; font-weight: normal; background: var(--th); padding: 3px 4px; white-space: nowrap; overflow: hidden; }
+.itable td { padding: 2px 4px; border-top: 1px solid var(--tline); white-space: nowrap; overflow: hidden; vertical-align: middle; }
+.itable tr:nth-child(odd) td { background: rgba(255, 255, 255, 0.06); } /* RowBg: TableRowBgAlt */
+.itable.plain td { border-top: none; background: none !important; } /* ##rules: SizingStretchProp only (no RowBg, no borders) */
+.win .body.scrolled { padding-right: 22px; }
+.win .track { position: absolute; right: 0; top: 0; bottom: 0; width: 14px; background: rgba(5, 5, 5, 0.53); }
+.itable .check .box { width: 19px; height: 19px; }
+.itable .check.on .box::after { left: 6px; top: 2px; width: 5px; height: 10px; }
+.itable .check { height: 19px; }
+
+/* ---------------------------------------------------------------- KosLib widgets under Dalamud style (no flair) */
+.section { display: flex; align-items: center; height: var(--line); margin: 8px 0 4px; }
+.section .dia { position: relative; width: 6px; height: 6px; margin: 0 9px 0 3px; border: 1px solid var(--dis); transform: rotate(45deg); flex: none; }
+.section .dia::after { content: ""; position: absolute; inset: 1px; background: var(--dis); }
+.section .rule { flex: 1; height: 1px; margin-left: 8px; background: var(--sep); }
+.kv { display: flex; justify-content: space-between; line-height: var(--line); margin-bottom: 4px; }
+.empty { text-align: center; color: var(--dis); line-height: var(--line); margin: 4px 0 8px; }
+.callout { position: relative; margin: 0 0 4px; padding-left: 11px; line-height: var(--line); }
+.callout::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; border-radius: 2px; background: currentColor; }
+.badge { display: inline-block; padding: 0 6px; border-radius: 9px; color: #000; line-height: var(--line); }
+
+/* ---------------------------------------------------------------- popups */
+.dim { position: absolute; inset: 0; background: rgba(204, 204, 204, 0.35); z-index: 20; } /* ModalWindowDimBg */
+.modal { z-index: 21; background: var(--popup); }
+.tooltip { position: absolute; z-index: 40; padding: 6px 8px; background: var(--popup); border: 1px solid var(--sep); line-height: var(--line); white-space: pre; }
+
+/* Dalamud notification (INotificationManager.AddNotification): drawn as a plain approximation. */
+.toast { position: absolute; z-index: 30; width: 330px; padding: 10px 12px 12px; background: rgba(22, 22, 26, 0.95); border: 1px solid var(--sep); border-radius: 6px; box-shadow: 0 6px 22px rgba(0,0,0,0.5); }
+.toast .head { display: flex; align-items: center; gap: 8px; line-height: var(--line); margin-bottom: 4px; }
+.toast .ti { width: 18px; height: 18px; border-radius: 50%; color: #000; font-size: 12px; font-weight: 700; text-align: center; line-height: 18px; flex: none; }
+.toast .tt { font-weight: 600; flex: 1; }
+.toast .ago { color: var(--dis); font-size: 12px; }
+.toast .tc { line-height: var(--line); color: #ddd; padding-left: 26px; }
+.toast .life { position: absolute; left: 0; bottom: 0; height: 3px; border-radius: 0 0 0 6px; }
+
+/* A plain chat-log panel (generic, not the game's chat window): only the plugin's own line matters. */
+.chat { position: absolute; z-index: 4; padding: 10px 12px; background: rgba(0, 0, 0, 0.55); border-radius: 6px; line-height: 20px; font-size: 14px; color: #e6e6e6; text-shadow: 0 1px 1px #000; }
+.chat .ln { margin-bottom: 2px; }
+
+/* Video cursor */
+.cursor { position: absolute; z-index: 60; width: 22px; height: 22px; pointer-events: none; }
+.cursor svg { width: 22px; height: 22px; filter: drop-shadow(0 1px 2px rgba(0,0,0,0.7)); }
+.ripple { position: absolute; z-index: 59; width: 34px; height: 34px; margin: -17px 0 0 -17px; border-radius: 50%; border: 2px solid #f5c842; pointer-events: none; }

@@ -9,6 +9,30 @@ it replaces in a folder you choose.
 
 > **No support will be provided. This software is to be used as is, without warranty of any kind.**
 
+## Screenshots
+
+Mock-ups built from the plugin's window code, not captures from the live game. The mods, sizes and savings come from
+running the plugin's own rules on sample textures with made-up mod names.
+
+| | |
+| --- | --- |
+| ![Preview tab after a scan](docs/screenshots/01-preview.png) | **Preview** — after *Scan all mods*: per texture its role, format and size now, what it becomes, the saving and why; the mask and the normal map stay *unchanged*. One *Compress...* button per mod. |
+| ![Compress this mod? confirmation](docs/screenshots/02-confirm.png) | **Compress this mod?** — one mod's texture count and disk saving, and how much of its originals are copied to the backup folder first (against the cap). |
+| ![Backups tab](docs/screenshots/03-backups.png) | **Backups** — the chosen folder's *DataCompressor backups* sub-folder, use against the cap, and *Restore*, *Restore anyway* and *Forget...* per mod. |
+| ![New installs tab](docs/screenshots/04-new-installs.png) | **New installs** — with *Ask* on, each mod Penumbra installs gets a row with *Preview* and *Dismiss*, and a notification. |
+| ![DataCompressor Settings](docs/screenshots/05-settings.png) | **Settings** — the backup folder (locked while it holds backups), rules for diffuse and normal maps (masks are always kept), body protection, new installs, redraw and the backup cap. |
+| ![/dcomp probe chat line](docs/screenshots/06-probe.png) | **/dcomp probe** — one read-only chat line: Penumbra, mod count, AetherPress, backup folder, backups and settings import. |
+
+### Mock-up video
+
+The same mock-up window sequenced into a ~**15 s** H.264 clip (1280×720): *Scan all mods*, opening one mod's preview,
+*Compress...* and its confirmation, the job's progress and result, then the Backups tab. On-screen captions and the
+gold **Mock-up** label stay on throughout — **not a real in-game capture**.
+
+![Mock-up walkthrough preview](docs/videos/mockup-walkthrough.gif)
+
+[Download mock-up walkthrough (MP4)](docs/videos/mockup-walkthrough.mp4)
+
 ## What it does
 
 - **Backup folder first.** Settings > *Backup folder* opens a folder picker; the path is shown read-only. Until you

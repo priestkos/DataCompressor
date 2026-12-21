@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Mock-up: DataCompressor Settings</title>
+    <link rel="stylesheet" href="common.css" />
+  </head>
+  <body>
+    <div class="game-backdrop"></div>
+    <div class="mockup-banner">Mock-up</div>
+    <div class="scene-label">DataCompressor Settings: backup folder (locked while it holds backups), rules per role (masks always kept), new installs, redraw, cap (window widened)</div>
+    <div id="root"></div>
+    <div class="note" style="left: 845px; top: 80px; max-width: 410px"><b>Backup folder.</b> Chosen with a folder picker; backups go into its <code>DataCompressor backups</code> sub-folder. It must sit outside the Penumbra mod folder, the game folder and the plugin's config folder, and it cannot change while it holds backups (they are never moved).<br><br><b>Rules.</b> Plain BGRA diffuse becomes BC7 by default; normals are kept. Masks have no rule row: they are always kept uncompressed.</div>
+    <script src="mock.js"></script>
+    <script>
+      const root = document.getElementById("root");
+      // Places an ImGui tooltip just below-right of the hovered item, as SetTooltip does.
+      const tip = (sel, text, dx = 16, dy = 18) => {
+        const r = document.querySelector(sel).getBoundingClientRect();
+        root.insertAdjacentHTML("beforeend", `<div class="tooltip" style="left:${r.left + dx}px;top:${r.bottom + dy - 14}px">${DC.esc(text)}</div>`);
+      };
+      const st = { folder: DC.FOLDER, backupCount: 1, installLabel: "Ask (notify, preview on request)" };
+      root.innerHTML = DC.settingsWindow(st, { x: 20, y: 50, w: 800, h: 615 });
+      DC.fitScroll();
+    </script>
+  </body>
+</html>

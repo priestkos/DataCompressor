@@ -1,0 +1,8 @@
+{
+  "name": "datacompressor-mockup-video",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "render": "node render-video.mjs"
+  }
+}
