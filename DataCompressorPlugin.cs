@@ -739,11 +739,17 @@ public sealed class DataCompressorPlugin : IDalamudPlugin
             Applier.CleanStaging(StagingDir);
             if (modsRoot is not null)
             {
-                foreach (var b in SafeList(store).Concat(SafeList(OldStore)))
+                foreach (var s in new[] { store, OldStore })
                 {
-                    ct.ThrowIfCancellationRequested();
-                    if (ModScanner.IsPlainFolderName(b.ModDir))
-                        Applier.CleanTemps(Path.Combine(modsRoot, b.ModDir));
+                    foreach (var b in SafeList(s))
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        if (!ModScanner.IsPlainFolderName(b.ModDir))
+                            continue;
+                        var folder = Path.Combine(modsRoot, b.ModDir);
+                        s!.RecoverSwaps(b.ModDir, folder);
+                        Applier.CleanTemps(folder);
+                    }
                 }
             }
 

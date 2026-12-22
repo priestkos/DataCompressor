@@ -137,6 +137,7 @@ internal static class Applier
         {
             string newHash;
             long newSize;
+            DateTime newWriteUtc;
             try
             {
                 if (PathSafety.LinkBelow(modFolder, path) is not null)
@@ -146,12 +147,11 @@ internal static class Applier
 
                 // A file with a backup may be processed again only while it still holds our output or the original;
                 // anything else is a newer version of the mod, and its backup would restore the old one.
-                if (store.Find(mod.ModDir, rel) is { } existing)
-                {
-                    var now = AtomicFile.Sha256(path);
-                    if (!BackupStore.IsOurs(existing, now) && !string.Equals(now, existing.OriginalSha256, StringComparison.Ordinal))
-                        return Fail("its backup is from an older version of the mod; restore or forget this mod's backup first");
-                }
+                var sourceHash = AtomicFile.Sha256(path);
+                var existing = store.Find(mod.ModDir, rel);
+                if (existing is not null && !BackupStore.IsOurs(existing, sourceHash) &&
+                    !string.Equals(sourceHash, existing.OriginalSha256, StringComparison.Ordinal))
+                    return Fail("its backup is from an older version of the mod; restore or forget this mod's backup first");
 
                 // 1. Build the new file outside the mod.
                 var info = t.Entry.Info!;
@@ -202,18 +202,24 @@ internal static class Applier
                 // 3. Back up the original (no-op when this file's original is already backed up), and note the new
                 //    file's hash in the index before the mod changes, so a restore recognises it whatever happens next.
                 cancel.ThrowIfCancellationRequested();
-                store.EnsureBackup(mod.ModDir, mod.ModName, modFolder, rel);
-                if (!Unchanged(path, t.Entry))
+                var backup = store.EnsureBackup(mod.ModDir, mod.ModName, modFolder, rel);
+                if (!Unchanged(path, t.Entry) ||
+                    (existing is null && !string.Equals(backup.OriginalSha256, sourceHash, StringComparison.Ordinal)))
                     return Fail("changed while it was being converted; original kept");
                 newHash = AtomicFile.Sha256(output);
                 store.RecordPending(mod.ModDir, rel, newHash);
 
-                // 4. Replace atomically (when this throws, the old file is still in place).
-                AtomicFile.CopyOver(output, path);
+                // 4. Replace it, only while it still holds the exact bytes that were converted and backed up. When this
+                //    throws, the mod holds the old file, or the newer one another program put there meanwhile.
+                newWriteUtc = AtomicFile.SwapIn(output, path, newHash, expectedHash: sourceHash);
             }
             catch (OperationCanceledException)
             {
                 throw;
+            }
+            catch (OldFileAsideException ex)
+            {
+                return new FileOutcome(rel, false, ex.Message, t.Entry.Size, t.Entry.Size, NeedsRestore: true);
             }
             catch (Exception ex)
             {
@@ -221,7 +227,7 @@ internal static class Applier
             }
 
             // 5. The mod file is replaced: from here on the outcome says what is on disk.
-            return AfterReplace(store, mod.ModDir, rel, path, t, newHash, newSize);
+            return AfterReplace(store, mod.ModDir, rel, path, t, newHash, newSize, newWriteUtc);
         }
         finally
         {
@@ -230,14 +236,23 @@ internal static class Applier
         }
     }
 
-    private static FileOutcome AfterReplace(BackupStore store, string modDir, string rel, string path, TexPlan t, string newHash, long newSize)
+    private static FileOutcome AfterReplace(BackupStore store, string modDir, string rel, string path, TexPlan t, string newHash, long newSize,
+                                            DateTime newWriteUtc)
     {
         try
         {
             TestAfterReplace?.Invoke(path);
             var written = AtomicFile.Sha256(path);
             if (!string.Equals(written, newHash, StringComparison.Ordinal))
-                return PutBack(store, modDir, rel, path, t.Entry.Size, "the written file did not match what was built");
+            {
+                // The copy was read back before it went in, so a new size or write time means another program wrote here
+                // since: its version stays. With both unchanged the disk returned bad data, and the original goes back.
+                var now = new FileInfo(path);
+                if (now.Length != newSize || now.LastWriteTimeUtc != newWriteUtc)
+                    return new FileOutcome(rel, false, "another program changed this file right after it was replaced; its version was kept", t.Entry.Size, now.Length);
+                return PutBack(store, modDir, rel, path, written, t.Entry.Size, "the written file did not match what was built");
+            }
+
             try
             {
                 store.RecordWritten(modDir, rel, newSize, written);
@@ -257,26 +272,13 @@ internal static class Applier
     }
 
     /// <summary>Puts the original back from the backup after a bad write, and says what the mod holds now.</summary>
-    private static FileOutcome PutBack(BackupStore store, string modDir, string rel, string path, long before, string why)
+    private static FileOutcome PutBack(BackupStore store, string modDir, string rel, string path, string badHash, long before, string why)
     {
         try
         {
             var entry = store.Find(modDir, rel) ?? throw new IOException("no backup entry");
             var backup = store.BackupPath(modDir, rel);
-            using var input = new FileStream(backup, FileMode.Open, FileAccess.Read, FileShare.Read);
-            AtomicFile.Write(path, output =>
-            {
-                using var sha = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
-                var buffer = new byte[1 << 20];
-                int count;
-                while ((count = input.Read(buffer, 0, buffer.Length)) != 0)
-                {
-                    sha.AppendData(buffer, 0, count);
-                    output.Write(buffer, 0, count);
-                }
-                if (!string.Equals(Convert.ToHexString(sha.GetHashAndReset()), entry.OriginalSha256, StringComparison.Ordinal))
-                    throw new InvalidDataException("backup is damaged");
-            });
+            AtomicFile.SwapIn(backup, path, entry.OriginalSha256, expectedHash: badHash); // also refuses a damaged backup
             if (string.Equals(AtomicFile.Sha256(path), entry.OriginalSha256, StringComparison.Ordinal))
                 return new FileOutcome(rel, false, $"{why}; the original was put back", before, entry.OriginalSize);
         }

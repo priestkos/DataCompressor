@@ -31,11 +31,125 @@ internal static class AtomicFile
         }
     }
 
-    public static void CopyOver(string source, string target) => Write(target, s =>
+    /// <summary>Suffix of the file a swap moved out of the way, for the moment it takes to check it.</summary>
+    public const string AsideSuffix = ".dcomp-old";
+
+    /// <summary>Tests only: runs after the last check of a mod file, right before it is replaced.</summary>
+    internal static Action<string>? TestBeforeSwap = null;
+
+    /// <summary>Tests only: runs while the old file is moved aside and the new one is not in yet (temp file, target).</summary>
+    internal static Action<string, string>? TestMidSwap = null;
+
+    /// <summary>Replaces a mod file with a copy of <paramref name="source"/> only while it still holds
+    /// <paramref name="expectedHash"/>, and never over another program's newer file. The old file is hashed through a
+    /// handle that lets nobody else write, delete or rename over it, moved aside through that same handle, and the new
+    /// file is then moved in without overwriting: a file another program created in between wins.
+    /// (File.Replace is not enough: its second step overwrites whatever took the name meanwhile. A plain overwriting
+    /// move is refused by Windows while such a handle is open.)</summary>
+    /// <param name="newHash">What the copy must hash to; checked on disk before the target is touched.</param>
+    /// <returns>The write time of the new file.</returns>
+    /// <exception cref="TargetChangedException">The target held something else; that is what it holds now.</exception>
+    /// <exception cref="OldFileAsideException">The new file could not go in nor the old one back.</exception>
+    public static DateTime SwapIn(string source, string target, string newHash, string expectedHash)
     {
-        using var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read);
-        input.CopyTo(s, 1 << 20);
-    });
+        var temp = MakeTemp(target, source, newHash);
+        try
+        {
+            var written = File.GetLastWriteTimeUtc(temp);
+            var aside = target + "." + Guid.NewGuid().ToString("N") + AsideSuffix;
+            using (var held = Retry(() => NativePath.OpenToMove(target)))
+            {
+                using (var old = new FileStream(new Microsoft.Win32.SafeHandles.SafeFileHandle(held.DangerousGetHandle(), ownsHandle: false), FileAccess.Read))
+                {
+                    if (!string.Equals(Convert.ToHexString(SHA256.HashData(old)), expectedHash, StringComparison.Ordinal))
+                        throw new TargetChangedException();
+                }
+
+                if ((File.GetAttributes(target) & FileAttributes.ReadOnly) != 0)
+                    throw new UnauthorizedAccessException("the file is read-only");
+                TestBeforeSwap?.Invoke(target);
+                Retry(() => Exchange(held, temp, target, aside));
+            }
+
+            TryDelete(aside);
+            return written;
+        }
+        finally
+        {
+            TryDelete(temp); // already gone after a swap
+        }
+    }
+
+    /// <summary>Old file aside, new file in. When the new one cannot go in, the old one goes back before the error is
+    /// reported, unless another program's file has the name by then.</summary>
+    private static void Exchange(Microsoft.Win32.SafeHandles.SafeFileHandle held, string temp, string target, string aside)
+    {
+        NativePath.Rename(held, aside);
+        try
+        {
+            TestMidSwap?.Invoke(temp, target);
+            File.Move(temp, target, overwrite: false);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            try
+            {
+                NativePath.Rename(held, target); // never overwrites
+            }
+            catch (IOException back)
+            {
+                if (!File.Exists(target))
+                    throw new OldFileAsideException($"it could not be replaced ({ex.Message}) nor put back ({back.Message}); it is kept beside its place as {Path.GetFileName(aside)}");
+                NativePath.DeleteOnClose(held); // the old version, superseded by the other program's file
+                throw new TargetChangedException();
+            }
+
+            throw;
+        }
+    }
+
+    /// <summary>Writes a copy of <paramref name="source"/> where no file exists; one that appears meanwhile is kept
+    /// (IOException).</summary>
+    public static void CopyNew(string source, string target, string newHash)
+    {
+        var temp = MakeTemp(target, source, newHash);
+        try
+        {
+            TestBeforeSwap?.Invoke(target);
+            File.Move(temp, target, overwrite: false);
+        }
+        finally
+        {
+            TryDelete(temp);
+        }
+    }
+
+    /// <summary>A flushed copy of <paramref name="source"/> next to <paramref name="target"/>, read back and compared.</summary>
+    private static string MakeTemp(string target, string source, string newHash)
+    {
+        var temp = target + "." + Guid.NewGuid().ToString("N") + TempSuffix;
+        var created = false;
+        try
+        {
+            using (var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read))
+            using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                created = true;
+                input.CopyTo(stream, 1 << 20);
+                stream.Flush(flushToDisk: true);
+            }
+
+            if (!string.Equals(Sha256(temp), newHash, StringComparison.Ordinal))
+                throw new InvalidDataException("the copy does not match what it was made from; nothing was replaced");
+            return temp;
+        }
+        catch
+        {
+            if (created)
+                TryDelete(temp);
+            throw;
+        }
+    }
 
     public static void WriteAllBytes(string target, byte[] bytes) => Write(target, s => s.Write(bytes));
 
@@ -97,21 +211,24 @@ internal static class AtomicFile
         return !File.Exists(file.FullName);
     }
 
+    private static void MoveWithRetry(string from, string to) => Retry(() => File.Move(from, to, overwrite: true));
+
+    private static void Retry(Action work) => Retry(() =>
+    {
+        work();
+        return true;
+    });
+
     /// <summary>The game can hold a texture open for a moment while it loads it; try a few times before giving up.</summary>
-    private static void MoveWithRetry(string from, string to)
+    private static T Retry<T>(Func<T> work)
     {
         for (var attempt = 1; ; attempt++)
         {
             try
             {
-                File.Move(from, to, overwrite: true);
-                return;
+                return work();
             }
-            catch (IOException) when (attempt < 4)
-            {
-                Thread.Sleep(150 * attempt);
-            }
-            catch (UnauthorizedAccessException) when (attempt < 4)
+            catch (Exception ex) when (attempt < 4 && ex is (IOException or UnauthorizedAccessException) and not (TargetChangedException or OldFileAsideException))
             {
                 Thread.Sleep(150 * attempt);
             }
@@ -136,6 +253,13 @@ internal static class AtomicFile
         return Convert.ToHexString(SHA256.HashData(stream));
     }
 }
+
+/// <summary>The mod file no longer held what was checked before; it was left with what the other program wrote.</summary>
+internal sealed class TargetChangedException() : IOException("another program changed this file at the same moment; its version was kept");
+
+/// <summary>The mod file is missing: its old version was moved aside and could not go back. The message says where it is;
+/// Restore, or the next start (<see cref="BackupStore.RecoverSwaps"/>), puts the file back.</summary>
+internal sealed class OldFileAsideException(string message) : IOException(message);
 
 /// <summary>One backed-up texture: the original's size and hash, and what DataCompressor last wrote over it.</summary>
 public sealed class BackupFile
@@ -436,7 +560,17 @@ internal sealed class BackupStore(string root, bool legacy = false)
                     }
 
                     if (!original)
-                        AtomicFile.CopyOver(backup, target);
+                    {
+                        try
+                        {
+                            AtomicFile.SwapIn(backup, target, entry.OriginalSha256, expectedHash: now);
+                        }
+                        catch (TargetChangedException ex)
+                        {
+                            conflicts.Add($"{entry.Rel}: {ex.Message}");
+                            continue;
+                        }
+                    }
                 }
                 else
                 {
@@ -447,7 +581,7 @@ internal sealed class BackupStore(string root, bool legacy = false)
                     }
 
                     Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-                    AtomicFile.CopyOver(backup, target);
+                    AtomicFile.CopyNew(backup, target, entry.OriginalSha256);
                 }
 
                 if (!string.Equals(AtomicFile.Sha256(target), entry.OriginalSha256, StringComparison.Ordinal))
@@ -482,6 +616,55 @@ internal sealed class BackupStore(string root, bool legacy = false)
         }
 
         return new RestoreResult(restored, conflicts, errors);
+    }
+
+    /// <summary>Clears up a swap that a crash or power loss interrupted: "&lt;file&gt;.&lt;guid&gt;.dcomp-old" beside a
+    /// backed-up mod file is the file that was being replaced. When the mod file itself is missing it is moved back;
+    /// otherwise it is deleted once the swap is older than <see cref="AtomicFile.LeftoverAge"/>, and only when its
+    /// content is the backed-up original or DataCompressor's own output. Anything else is kept.</summary>
+    public int RecoverSwaps(string modDir, string modFolder)
+    {
+        var (state, manifest, _) = Read(modDir);
+        if (state != State.Ours)
+            return 0;
+        var done = 0;
+        foreach (var entry in manifest!.Files)
+        {
+            try
+            {
+                var target = Path.Combine(modFolder, entry.Rel.Replace('/', Path.DirectorySeparatorChar));
+                var folder = new DirectoryInfo(Path.GetDirectoryName(target)!);
+                if (PathSafety.LinkBelow(modFolder, target) is not null || !folder.Exists)
+                    continue;
+                foreach (var aside in folder.EnumerateFiles(Path.GetFileName(target) + ".*" + AtomicFile.AsideSuffix))
+                {
+                    if (aside.Name.Length != Path.GetFileName(target).Length + 33 + AtomicFile.AsideSuffix.Length ||
+                        !AtomicFile.IsOwnedLeftover(aside.Name, AtomicFile.AsideSuffix))
+                        continue;
+                    // A swap still running in another game client holds the file open, so this open fails and it is kept.
+                    string hash;
+                    using (var s = new FileStream(aside.FullName, FileMode.Open, FileAccess.Read, FileShare.None))
+                        hash = Convert.ToHexString(SHA256.HashData(s));
+                    if (!File.Exists(target))
+                    {
+                        File.Move(aside.FullName, target, overwrite: false);
+                        done++;
+                    }
+                    else if (DateTime.UtcNow - File.GetLastWriteTimeUtc(target) >= AtomicFile.LeftoverAge &&
+                             (IsOurs(entry, hash) || string.Equals(hash, entry.OriginalSha256, StringComparison.Ordinal)))
+                    {
+                        aside.Delete();
+                        done++;
+                    }
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+            {
+                // Tidying up only: tried again at the next start.
+            }
+        }
+
+        return done;
     }
 
     /// <summary>Deletes a mod's backup: its compressed files become the only copy. Only a backup DataCompressor wrote is

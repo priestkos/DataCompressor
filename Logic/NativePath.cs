@@ -37,6 +37,50 @@ internal static class NativePath
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetDiskFreeSpaceExW(string directory, out ulong freeToCaller, out ulong total, out ulong totalFree);
 
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetFileInformationByHandle(SafeFileHandle handle, int infoClass, byte[] info, int size);
+
+    private static string LongPath(string path)
+    {
+        var full = StripLongPrefix(Path.GetFullPath(path));
+        return full.StartsWith(@"\\", StringComparison.Ordinal) ? @"\\?\UNC\" + full[2..] : @"\\?\" + full;
+    }
+
+    private static IOException LastError(string what)
+    {
+        var error = Marshal.GetLastWin32Error();
+        return new IOException($"{what}: {new System.ComponentModel.Win32Exception(error).Message}", unchecked((int)0x8007_0000 | error));
+    }
+
+    /// <summary>Opens a file so that it can be read and moved through the handle while nobody else can write to it,
+    /// delete it, or rename another file over it. Fails while another program has it open for writing.</summary>
+    public static SafeFileHandle OpenToMove(string path)
+    {
+        const uint genericRead = 0x8000_0000, delete = 0x0001_0000, shareRead = 0x1;
+        var handle = CreateFileW(LongPath(path), genericRead | delete, shareRead, IntPtr.Zero, OpenExisting, 0, IntPtr.Zero);
+        if (!handle.IsInvalid)
+            return handle;
+        var ex = LastError(Path.GetFileName(path));
+        handle.Dispose();
+        throw ex;
+    }
+
+    /// <summary>Renames the open file. Throws, and never overwrites, when <paramref name="to"/> exists.</summary>
+    public static void Rename(SafeFileHandle handle, string to)
+    {
+        // FILE_RENAME_INFO on 64-bit: flags (4) + padding (4), root directory (8), name length in bytes (4), name.
+        var name = System.Text.Encoding.Unicode.GetBytes(LongPath(to));
+        var info = new byte[20 + name.Length + 2];
+        BitConverter.GetBytes(name.Length).CopyTo(info, 16);
+        name.CopyTo(info, 20);
+        if (!SetFileInformationByHandle(handle, 3, info, info.Length))
+            throw LastError($"rename to {Path.GetFileName(to)}");
+    }
+
+    /// <summary>Marks the open file for deletion when its handle closes; best effort.</summary>
+    public static void DeleteOnClose(SafeFileHandle handle) => SetFileInformationByHandle(handle, 4, [1], 1);
+
     /// <summary>"\\?\C:\x" becomes "C:\x" and "\\?\UNC\server\share" becomes "\\server\share".</summary>
     public static string StripLongPrefix(string path)
     {

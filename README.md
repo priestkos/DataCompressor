@@ -94,7 +94,9 @@ gold **Mock-up** label stay on throughout — **not a real in-game capture**.
 
 Scanning reads each mod folder's redirects (`default_mod.json`, `group_*.json`) and the header of every `.tex` they
 point at (format, size, mip table), with no game API. The planner (`Logic/Planner.cs`) applies the role rules; the applier stages each new texture outside
-the mod, asks Penumbra's `ConvertTextureFile` for BC7, checks the result and swaps it in atomically after the backup.
+the mod, asks Penumbra's `ConvertTextureFile` for BC7, checks the result and swaps it in after the backup.
+During the swap the old file is locked, checked once more and moved aside, and the new one never overwrites: when a mod
+installer or another program updates the file at that moment, its version is kept and the file is reported as changed.
 Penumbra calls are made on the framework thread; the job runs on a background task.
 
 What it fixes compared with AetherPress 1.3.8: no backup and in-place, non-atomic overwrites; already-compressed
@@ -164,7 +166,7 @@ alone, links refused, resumable restore, atomic writes, apply with a stand-in co
 settings import, and the import of KosHome's settings file with the type allowlist.
 
 ```
-dotnet run --project DataCompressor.Tests/DataCompressor.Tests.csproj -c Release    # 277 checks
+dotnet run --project DataCompressor.Tests/DataCompressor.Tests.csproj -c Release    # 307 checks
 ```
 
 ## Limits

@@ -694,10 +694,23 @@ try
     var d2br = d2bStore.Restore("D2bMod", d2bFolder, force: false);
     Check("dc2b-restore-without-force", d2br.Complete && File.ReadAllBytes(d2bFile).SequenceEqual(d2bOrig), Lines(d2br));
 
+    // A bad disk: other bytes come back, with the size and write time unchanged (another program's write changes them).
+    void Corrupt(string path)
+    {
+        var time = File.GetLastWriteTimeUtc(path);
+        using (var s = new FileStream(path, FileMode.Open, FileAccess.ReadWrite))
+        {
+            s.Position = 200;
+            s.WriteByte(0xEE);
+        }
+
+        File.SetLastWriteTimeUtc(path, time);
+    }
+
     // The written file reads back wrong: the original is put back from the backup, so "kept" is true.
     var d2cStore = new BackupStore(Path.Combine(scratch, "d2cbackups"));
     var (d2cPlan, d2cFolder, d2cFile, d2cOrig) = FreshMod("D2cMod");
-    Applier.TestAfterReplace = path => File.AppendAllBytes(path, [0xEE]);
+    Applier.TestAfterReplace = Corrupt;
     var d2cOut = (await Applier.ApplyAsync(d2cPlan, d2cFolder, d2cStore, conv, staging, null, CancellationToken.None)).Files.Single();
     Applier.TestAfterReplace = null;
     Check("dc2c-mismatch-original-put-back", !d2cOut.Written && File.ReadAllBytes(d2cFile).SequenceEqual(d2cOrig), d2cOut.Message);
@@ -708,13 +721,208 @@ try
     byte[]? beforeRollback = null;
     Applier.TestAfterReplace = path =>
     {
-        File.AppendAllBytes(path, [0xEE]);
+        Corrupt(path);
         beforeRollback = File.ReadAllBytes(path);
         File.WriteAllBytes(Path.Combine(corruptStore.Root, "B069Mod", "files", "t", "d.tex"), [0x01, 0x02]);
     };
     var corruptResult = (await Applier.ApplyAsync(corruptPlan, corruptFolder, corruptStore, conv, staging, null, CancellationToken.None)).Files.Single();
     Applier.TestAfterReplace = null;
     Check("b069-corrupt-backup-preserves-current", corruptResult.NeedsRestore && beforeRollback is not null && File.ReadAllBytes(corruptFile).SequenceEqual(beforeRollback), corruptResult.Message);
+
+    // ---- Another program writes the mod file at the same moment -----------------------------------------------------
+    // Whatever the other program managed to write must be what the mod holds afterwards.
+    {
+        var newer = MakeTex(TexFile.B8G8R8A8, 256, 256, 1);
+        newer.AsSpan(80).Fill(0x77);
+        string? Attempt(Action write) { try { write(); return null; } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return ex.GetType().Name; } }
+        // A mod installer that writes a new file and renames it over the old one (works past a handle that shares delete).
+        void SwapInNewer(string path)
+        {
+            var side = path + ".installer";
+            File.WriteAllBytes(side, newer);
+            File.Replace(side, path, null);
+        }
+
+        string[] Stray(string folder) => Directory.EnumerateFiles(folder, "*.dcomp-*", SearchOption.AllDirectories).ToArray();
+        var raceStore = new BackupStore(Path.Combine(scratch, "racebackups"));
+
+        // Between the "unchanged" check and the replace (the finding's interval): written in place.
+        var (race1Plan, race1Folder, race1File, race1Orig) = FreshMod("Race1Mod");
+        raceStore.BeforeSave = why => { if (why == "pending") File.WriteAllBytes(race1File, newer); };
+        var race1 = (await Applier.ApplyAsync(race1Plan, race1Folder, raceStore, conv, staging, null, CancellationToken.None)).Files.Single();
+        raceStore.BeforeSave = null;
+        Check("race-apply-newer-kept", File.ReadAllBytes(race1File).SequenceEqual(newer) && !race1.Written && !race1.NeedsRestore, $"written={race1.Written}: {race1.Message}");
+        Check("race-apply-newer-no-strays", Stray(race1Folder).Length == 0, string.Join(",", Stray(race1Folder)));
+
+        // After the last check: an in-place write is refused by Windows (or, if it got through, survives).
+        var (race2Plan, race2Folder, race2File, race2Orig) = FreshMod("Race2Mod");
+        string? race2Write = "not run";
+        AtomicFile.TestBeforeSwap = path => { AtomicFile.TestBeforeSwap = null; race2Write = Attempt(() => File.WriteAllBytes(path, newer)); };
+        var race2 = (await Applier.ApplyAsync(race2Plan, race2Folder, raceStore, conv, staging, null, CancellationToken.None)).Files.Single();
+        Check("race-apply-writer-locked-out", race2Write is not null and not "not run" && race2.Written, $"writer={race2Write ?? "succeeded"} written={race2.Written}: {race2.Message}");
+        Check("race-apply-backup-is-what-was-replaced", File.ReadAllBytes(raceStore.BackupPath("Race2Mod", "t/d.tex")).SequenceEqual(race2Orig));
+
+        // After the last check: a rename over it, or a delete, is refused as well.
+        foreach (var way in new[] { "rename", "move", "delete" })
+        {
+            var (race3Plan, race3Folder, race3File, _) = FreshMod("Race3Mod" + way);
+            string? race3Write = "not run";
+            AtomicFile.TestBeforeSwap = path =>
+            {
+                AtomicFile.TestBeforeSwap = null;
+                race3Write = Attempt(() =>
+                {
+                    if (way == "rename") SwapInNewer(path);
+                    else if (way == "delete") File.Delete(path);
+                    else { File.WriteAllBytes(path + ".installer", newer); File.Move(path + ".installer", path, overwrite: true); }
+                });
+            };
+            var race3 = (await Applier.ApplyAsync(race3Plan, race3Folder, raceStore, conv, staging, null, CancellationToken.None)).Files.Single();
+            Check($"race-apply-{way}-locked-out", race3Write is not null and not "not run" && race3.Written && Stray(race3Folder).Length == 0,
+                  $"writer={race3Write ?? "succeeded"} written={race3.Written}: {race3.Message}");
+        }
+
+        // While the old file is aside and the new one not in yet: another program creates the file. It wins.
+        var (race8Plan, race8Folder, race8File, _) = FreshMod("Race8Mod");
+        AtomicFile.TestMidSwap = (_, path) => { AtomicFile.TestMidSwap = null; File.WriteAllBytes(path, newer); };
+        var race8 = (await Applier.ApplyAsync(race8Plan, race8Folder, raceStore, conv, staging, null, CancellationToken.None)).Files.Single();
+        AtomicFile.TestMidSwap = null;
+        Check("race-mid-swap-newer-kept", File.ReadAllBytes(race8File).SequenceEqual(newer) && !race8.Written && !race8.NeedsRestore && Stray(race8Folder).Length == 0,
+              $"written={race8.Written}: {race8.Message} {string.Join(",", Stray(race8Folder))}");
+
+        // The new file cannot go in at all: the old one goes back, with nothing left beside it.
+        var (race9Plan, race9Folder, race9File, race9Orig) = FreshMod("Race9Mod");
+        var midSwaps = 0;
+        AtomicFile.TestMidSwap = (temp, _) => { midSwaps++; File.Delete(temp); };
+        var race9 = (await Applier.ApplyAsync(race9Plan, race9Folder, raceStore, conv, staging, null, CancellationToken.None)).Files.Single();
+        AtomicFile.TestMidSwap = null;
+        Check("race-mid-swap-failure-old-put-back", midSwaps > 0 && !race9.Written && File.ReadAllBytes(race9File).SequenceEqual(race9Orig) && Stray(race9Folder).Length == 0, race9.Message);
+
+        // Right after the replace, before the check that reads it back: the newer file is not "repaired" with the old original.
+        var (race4Plan, race4Folder, race4File, _) = FreshMod("Race4Mod");
+        Applier.TestAfterReplace = path => File.WriteAllBytes(path, newer);
+        var race4 = (await Applier.ApplyAsync(race4Plan, race4Folder, raceStore, conv, staging, null, CancellationToken.None)).Files.Single();
+        Applier.TestAfterReplace = null;
+        Check("race-after-replace-newer-kept", File.ReadAllBytes(race4File).SequenceEqual(newer) && !race4.Written, $"written={race4.Written}: {race4.Message}");
+
+        // Restore, same two ways, with and without force.
+        foreach (var force in new[] { false, true })
+        {
+            var (race5Plan, race5Folder, race5File, _) = FreshMod("Race5Mod" + force);
+            Check($"race-restore-setup-{force}", (await Applier.ApplyAsync(race5Plan, race5Folder, raceStore, conv, staging, null, CancellationToken.None)).Written == 1);
+            string? race5Write = "not run";
+            AtomicFile.TestBeforeSwap = path => race5Write = Attempt(() => SwapInNewer(path));
+            AtomicFile.TestMidSwap = (_, path) => { AtomicFile.TestMidSwap = null; File.WriteAllBytes(path, newer); };
+            var race5 = raceStore.Restore("Race5Mod" + force, race5Folder, force);
+            AtomicFile.TestBeforeSwap = null;
+            AtomicFile.TestMidSwap = null;
+            Check($"race-restore-writer-locked-out-{force}", race5Write is not null and not "not run", race5Write ?? "succeeded");
+            Check($"race-restore-newer-kept-{force}", File.ReadAllBytes(race5File).SequenceEqual(newer) && race5.Restored == 0 && race5.Conflicts.Count == 1, $"{race5.Restored} {Lines(race5)}");
+            Check($"race-restore-backup-kept-{force}", File.Exists(raceStore.BackupPath("Race5Mod" + force, "t/d.tex")));
+        }
+
+        // Restore of a file that was missing at the check and exists at the write.
+        var (race6Plan, race6Folder, race6File, _) = FreshMod("Race6Mod");
+        Check("race-restore-missing-setup", (await Applier.ApplyAsync(race6Plan, race6Folder, raceStore, conv, staging, null, CancellationToken.None)).Written == 1);
+        File.Delete(race6File);
+        AtomicFile.TestBeforeSwap = path => { AtomicFile.TestBeforeSwap = null; File.WriteAllBytes(path, newer); };
+        var race6 = raceStore.Restore("Race6Mod", race6Folder, false);
+        AtomicFile.TestBeforeSwap = null;
+        Check("race-restore-missing-newer-kept", File.ReadAllBytes(race6File).SequenceEqual(newer) && race6.Restored == 0, $"{race6.Restored} {Lines(race6)}");
+
+        // A file another program holds open without sharing: kept, and nothing is left beside it.
+        var (race7Plan, race7Folder, race7File, race7Orig) = FreshMod("Race7Mod");
+        FileOutcome race7;
+        using (new FileStream(race7File, FileMode.Open, FileAccess.Read, FileShare.Read))
+            race7 = (await Applier.ApplyAsync(race7Plan, race7Folder, raceStore, conv, staging, null, CancellationToken.None)).Files.Single();
+        Check("race-held-original-kept", !race7.Written && File.ReadAllBytes(race7File).SequenceEqual(race7Orig) && Stray(race7Folder).Length == 0, race7.Message);
+
+        // A read-only mod file is refused, as it always was: its old version could not be deleted after a swap.
+        var (roPlan, roFolder, roFile, roOrig) = FreshMod("ReadOnlyMod");
+        File.SetAttributes(roFile, FileAttributes.ReadOnly);
+        var ro = (await Applier.ApplyAsync(roPlan, roFolder, raceStore, conv, staging, null, CancellationToken.None)).Files.Single();
+        Check("race-read-only-kept", !ro.Written && File.ReadAllBytes(roFile).SequenceEqual(roOrig) && Stray(roFolder).Length == 0, $"written={ro.Written}: {ro.Message} {string.Join(",", Stray(roFolder))}");
+        foreach (var f in Directory.EnumerateFiles(Path.GetDirectoryName(roFile)!))
+            File.SetAttributes(f, FileAttributes.Normal);
+
+        // Long paths, and a mod folder reached over a share.
+        var deep = Path.Combine(scratch, new string('l', 120), new string('m', 120), "d.tex");
+        Directory.CreateDirectory(Path.GetDirectoryName(deep)!);
+        File.WriteAllBytes(deep, race7Orig);
+        var newerFile = Path.Combine(scratch, "newer.tex");
+        File.WriteAllBytes(newerFile, newer);
+        AtomicFile.SwapIn(newerFile, deep, AtomicFile.Sha256(newerFile), AtomicFile.Sha256(race7File));
+        Check("swap-long-path", deep.Length > 260 && File.ReadAllBytes(deep).SequenceEqual(newer), deep.Length.ToString());
+        var viaShare = $@"\\localhost\{race7File[0]}$\{Path.GetFullPath(race7File)[3..]}";
+        if (File.Exists(viaShare))
+        {
+            AtomicFile.SwapIn(newerFile, viaShare, AtomicFile.Sha256(newerFile), AtomicFile.Sha256(race7File));
+            Check("swap-over-share", File.ReadAllBytes(race7File).SequenceEqual(newer) && Stray(race7Folder).Length == 0);
+        }
+        else
+        {
+            Console.WriteLine("  SKIP swap-over-share: \\\\localhost admin share not reachable");
+        }
+
+        // Many swaps against a writer that comes in at any moment, three ways: whenever its write succeeded, the mod
+        // file must hold the newer bytes afterwards (it wrote either before, during or after ours).
+        var stressFile = Path.Combine(scratch, "stress.tex");
+        var stressNew = Path.Combine(scratch, "stress-new.tex");
+        var ourBytes = Enumerable.Repeat((byte)0x11, 200_000).ToArray();
+        var oldBytes = Enumerable.Repeat((byte)0x22, 300_000).ToArray();
+        File.WriteAllBytes(stressNew, ourBytes);
+        var ourHash = AtomicFile.Sha256(stressNew);
+        var oldHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(oldBytes));
+        int lost = 0, neither = 0, wins = 0, refused = 0, changed = 0, aside = 0;
+        var random = new Random(14);
+        for (var n = 0; n < 300; n++)
+        {
+            File.WriteAllBytes(stressFile, oldBytes);
+            var delay = random.Next(0, 6000);
+            var way = n % 3;
+            var writer = Task.Run(() =>
+            {
+                var until = Stopwatch.GetTimestamp() + delay * Stopwatch.Frequency / 1_000_000;
+                while (Stopwatch.GetTimestamp() < until) { }
+                return Attempt(() =>
+                {
+                    if (way == 0) File.WriteAllBytes(stressFile, newer);
+                    else if (way == 1) SwapInNewer(stressFile);
+                    else { File.Delete(stressFile); File.WriteAllBytes(stressFile, newer); }
+                });
+            });
+            try { AtomicFile.SwapIn(stressNew, stressFile, ourHash, oldHash); }
+            catch (TargetChangedException) { changed++; }
+            catch (OldFileAsideException) { aside++; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { refused++; }
+            var wrote = writer.Result is null;
+            var end = File.Exists(stressFile) ? File.ReadAllBytes(stressFile) : null;
+            if (wrote) wins++;
+            if (end is null) neither++;
+            else if (wrote && !end.AsSpan().SequenceEqual(newer)) lost++;
+            else if (!wrote && !end.AsSpan().SequenceEqual(ourBytes) && !end.AsSpan().SequenceEqual(oldBytes) && !end.AsSpan().SequenceEqual(newer)) lost++;
+        }
+
+        Console.WriteLine($"  swap stress: 300 runs, other program wrote {wins}, seen by the swap {changed}, swap gave up {refused}, kept aside {aside}, lost {lost}, missing {neither}");
+        Check("race-stress-nothing-lost", lost == 0 && aside == 0 && neither == 0, $"lost {lost}, aside {aside}, missing {neither}");
+
+        // A crash between the two steps of a swap: only the aside file is left. The next start moves it back.
+        string AsideName(string path) => path + "." + Guid.NewGuid().ToString("N") + AtomicFile.AsideSuffix;
+        var (cPlan, cFolder, cFile, cOrig) = FreshMod("CrashMod");
+        Check("crash-setup", (await Applier.ApplyAsync(cPlan, cFolder, raceStore, conv, staging, null, CancellationToken.None)).Written == 1);
+        var cOurs = File.ReadAllBytes(cFile);
+        var cAside = AsideName(cFile);
+        File.Move(cFile, cAside);
+        using (new FileStream(cAside, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete))
+            Check("crash-running-swap-left-alone", raceStore.RecoverSwaps("CrashMod", cFolder) == 0 && File.Exists(cAside));
+        Check("crash-moved-back", raceStore.RecoverSwaps("CrashMod", cFolder) == 1 && File.ReadAllBytes(cFile).SequenceEqual(cOurs) && !File.Exists(cAside));
+        File.WriteAllBytes(cAside, cOrig);
+        var cForeign = AsideName(cFile);
+        File.WriteAllBytes(cForeign, newer);
+        Check("crash-fresh-kept", raceStore.RecoverSwaps("CrashMod", cFolder) == 0 && File.Exists(cAside));
+        File.SetLastWriteTimeUtc(cFile, DateTime.UtcNow - AtomicFile.LeftoverAge - TimeSpan.FromMinutes(1));
+        Check("crash-known-removed-unknown-kept", raceStore.RecoverSwaps("CrashMod", cFolder) == 1 && !File.Exists(cAside) && File.Exists(cForeign));
+    }
 
     // DC-3: a restore that stopped after putting a file back and deleting its backup copy, before the index was saved.
     var d3Store = new BackupStore(Path.Combine(scratch, "d3backups"));
