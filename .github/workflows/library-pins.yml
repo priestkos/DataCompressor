@@ -22,7 +22,7 @@ jobs:
       actions: write # dispatch Build
     # Pinned to a reviewed KosLib commit (it runs with write access). KosLib has no tags, so Dependabot cannot bump
     # this: when KosLib's pin-bump.yml changes, update the SHA by hand to the KosLib main commit that carries it.
-    uses: priestkos/KosLib/.github/workflows/pin-bump.yml@dbd72e07ec981ad42f70093314036812e8344768 # KosLib main 2026-12-07
+    uses: priestkos/KosLib/.github/workflows/pin-bump.yml@3b1e0f31024503f5b4da7631deb3ac135f501968 # KosLib main 2026-12-22
     with:
       project: DataCompressor.csproj
       test-command: dotnet run --project DataCompressor.Tests/DataCompressor.Tests.csproj -c Release
