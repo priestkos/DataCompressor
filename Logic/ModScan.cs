@@ -93,7 +93,11 @@ internal sealed record TexEntry(string Rel, IReadOnlyList<string> GamePaths, Tex
 
 /// <summary>One mod's textures plus anything odd met on the way (bad JSON, paths outside the mod).</summary>
 internal sealed record ModScan(string ModDir, string ModName, bool AetherPressTagged, IReadOnlyList<TexEntry> Textures,
-                               IReadOnlyList<string> Problems);
+                               IReadOnlyList<string> Problems)
+{
+    /// <summary>Why the whole mod was left out of the scan, or null.</summary>
+    public string? Skipped { get; init; }
+}
 
 /// <summary>Reads a Penumbra mod folder: its redirects (default_mod.json, group_*.json) and the header of every .tex
 /// they point at. Read-only; never writes.</summary>
@@ -201,6 +205,8 @@ internal static class ModScanner
         var folder = Path.Combine(modsRoot, modDir);
         if (!IsPlainFolderName(modDir) || !Directory.Exists(folder))
             return new ModScan(modDir, modName, false, [], ["mod folder not found"]);
+        if (PathSafety.IsLinkedMod(folder))
+            return new ModScan(modDir, modName, false, [], [PathSafety.LinkedModMessage]) { Skipped = PathSafety.LinkedModMessage };
 
         var tagged = ReadAetherPressTag(folder);
         var redirects = ReadRedirects(folder, problems);

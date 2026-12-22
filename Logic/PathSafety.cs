@@ -1,10 +1,25 @@
 namespace DataCompressor.Logic;
 
 /// <summary>Junctions and symbolic links inside a mod (or the backup store) could send a read or write anywhere on the
-/// disk. Any file whose path below its folder passes through one is left alone.</summary>
+/// disk. Any file whose path passes through one, from the mod's own folder down, is left alone.</summary>
 internal static class PathSafety
 {
     public const string LinkedMessage = "reached through a junction or symbolic link, so it could be outside the folder; left alone";
+
+    public const string LinkedModMessage = "this mod's folder is a junction or symbolic link, so its files are not in Penumbra's mod directory; the whole mod is left alone";
+
+    /// <summary>Whether the mod's own folder is a link. Penumbra's mod directory above it is the user's choice and may be
+    /// one.</summary>
+    public static bool IsLinkedMod(string modFolder)
+    {
+        var folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(modFolder));
+        return Path.GetDirectoryName(folder) is not { } modsRoot || LinkBelow(modsRoot, folder) is not null;
+    }
+
+    /// <summary>Why a file of a mod must be left alone (a link at the mod folder or anywhere below it, or a path outside
+    /// the mod), or null.</summary>
+    public static string? WhyNotInMod(string modFolder, string path) =>
+        IsLinkedMod(modFolder) ? LinkedModMessage : LinkBelow(modFolder, path) is not null ? LinkedMessage : null;
 
     /// <summary>The first folder or file on the way from <paramref name="root"/> (not included) down to
     /// <paramref name="path"/> that is a junction, symbolic link or mount point; the path itself when it is not below

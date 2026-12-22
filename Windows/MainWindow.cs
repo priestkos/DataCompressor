@@ -253,7 +253,7 @@ internal sealed class MainWindow : Window, IDisposable
         using var child = ImRaii.Child("##plans", new Vector2(-1, -1), false);
         foreach (var plan in plans)
         {
-            if (!showIdle && plan.ChangeCount == 0)
+            if (!showIdle && plan.ChangeCount == 0 && plan.Scan.Skipped is null) // a skipped mod always shows, with the reason
                 continue;
             if (listFilter.Length > 0 && !plan.Scan.ModName.Contains(listFilter, StringComparison.OrdinalIgnoreCase))
                 continue;
@@ -273,11 +273,11 @@ internal sealed class MainWindow : Window, IDisposable
         }
 
         if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-            ImGui.SetTooltip(cannot ?? (plan.ChangeCount == 0 ? "Nothing to compress in this mod." : "Shows this mod's totals and asks before writing."));
+            ImGui.SetTooltip(cannot ?? (plan.Scan.Skipped ?? (plan.ChangeCount == 0 ? "Nothing to compress in this mod." : "Shows this mod's totals and asks before writing.")));
         ImGui.SameLine();
         var label = plan.ChangeCount > 0
             ? $"{plan.Scan.ModName}  -  {Units.Bytes(plan.Saving)} from {plan.ChangeCount} texture(s)"
-            : $"{plan.Scan.ModName}  -  nothing to do";
+            : plan.Scan.Skipped is not null ? $"{plan.Scan.ModName}  -  skipped: its folder is a junction or symbolic link" : $"{plan.Scan.ModName}  -  nothing to do";
         var open = ImGui.TreeNodeEx($"{label}###node", ImGuiTreeNodeFlags.SpanAvailWidth);
         if (plan.Scan.AetherPressTagged)
         {

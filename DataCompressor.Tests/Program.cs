@@ -989,6 +989,71 @@ try
         var l5cr = l5Store.Restore("L5cMod", l5cFolder, force: true);
         Check("dc5-restore-refuses-linked", l5cr.Restored == 0 && l5cr.Errors.Any(e => e.Contains("link")) && File.ReadAllBytes(outsideTex).SequenceEqual(ours), Lines(l5cr));
         RemoveLink(Path.Combine(l5cFolder, "t"));
+
+        // The mod folder itself is a junction to a folder elsewhere that holds a valid mod.
+        string? MakeJunction(string link, string target)
+        {
+            var psi = new ProcessStartInfo("cmd.exe") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+            foreach (var a in new[] { "/c", "mklink", "/J", link, target })
+                psi.ArgumentList.Add(a);
+            using var proc = Process.Start(psi)!;
+            var output = proc.StandardOutput.ReadToEnd() + proc.StandardError.ReadToEnd();
+            proc.WaitForExit();
+            return new DirectoryInfo(link) is { Exists: true, LinkTarget: not null } ? null : output;
+        }
+
+        var rootStore = new BackupStore(Path.Combine(scratch, "rootlinkbackups"));
+        var (rlPlan, rlFolder, _, rlOrig) = FreshMod("RootLinkMod");
+        var rlReal = Path.Combine(outside, "RootLinkReal");
+        Directory.Move(rlFolder, rlReal);
+        var rlRealFile = Path.Combine(rlReal, "t", "d.tex");
+        var rlError = MakeJunction(rlFolder, rlReal);
+        Check("root-link-made", rlError is null, rlError ?? "");
+        var rlScan = ModScanner.Scan(aMods, "RootLinkMod", "RootLinkMod", CancellationToken.None);
+        Check("root-link-scan-skipped-with-reason", rlScan.Textures.Count == 0 && rlScan.Problems.Any(p => p.Contains("junction")), $"{rlScan.Textures.Count} textures; {string.Join(" | ", rlScan.Problems)}");
+        // Linked after the preview: same size and time, so only the link check can stop it.
+        var rlOut = (await Applier.ApplyAsync(rlPlan, rlFolder, rootStore, conv, staging, null, CancellationToken.None)).Files.Single();
+        Check("root-link-apply-refused", !rlOut.Written && rlOut.Message.Contains("junction") && File.ReadAllBytes(rlRealFile).SequenceEqual(rlOrig), rlOut.Message);
+        var rlBackupThrew = "";
+        try { rootStore.EnsureBackup("RootLinkMod", "RootLinkMod", rlFolder, "t/d.tex"); }
+        catch (IOException ex) { rlBackupThrew = ex.Message; }
+        Check("root-link-backup-refused", rlBackupThrew.Contains("junction") && rootStore.Load("RootLinkMod") is null, rlBackupThrew);
+        RemoveLink(rlFolder);
+
+        // Linked after it was compressed: restore must not write through the link, nor the clean-up delete through it.
+        var (rl2Plan, rl2Folder, _, _) = FreshMod("RootLink2Mod");
+        Check("root-link-restore-setup", (await Applier.ApplyAsync(rl2Plan, rl2Folder, rootStore, conv, staging, null, CancellationToken.None)).Written == 1);
+        var rl2Real = Path.Combine(outside, "RootLink2Real");
+        Directory.Move(rl2Folder, rl2Real);
+        var rl2File = Path.Combine(rl2Real, "t", "d.tex");
+        var rl2Ours = File.ReadAllBytes(rl2File);
+        var rl2Temp = Path.Combine(rl2Real, "t", "x.tex." + new string('0', 32) + AtomicFile.TempSuffix);
+        File.WriteAllBytes(rl2Temp, [1]);
+        File.SetLastWriteTimeUtc(rl2Temp, DateTime.UtcNow.AddDays(-1));
+        var rl2Error = MakeJunction(rl2Folder, rl2Real);
+        Check("root-link-restore-link-made", rl2Error is null, rl2Error ?? "");
+        var rl2r = rootStore.Restore("RootLink2Mod", rl2Folder, force: true);
+        Check("root-link-restore-refused", rl2r.Restored == 0 && rl2r.Errors.Any(e => e.Contains("junction")) && File.ReadAllBytes(rl2File).SequenceEqual(rl2Ours), $"{rl2r.Restored} {Lines(rl2r)}");
+        Check("root-link-clean-up-refused", Applier.CleanTemps(rl2Folder) == 0 && File.Exists(rl2Temp));
+        var rl2Aside = rl2File + "." + new string('0', 32) + AtomicFile.AsideSuffix;
+        File.Move(rl2File, rl2Aside);
+        Check("root-link-recover-refused", rootStore.RecoverSwaps("RootLink2Mod", rl2Folder) == 0 && File.Exists(rl2Aside));
+        RemoveLink(rl2Folder);
+
+        // Penumbra's own mod directory may be a junction (the user chose it): everything works through it.
+        var rootLink = Path.Combine(scratch, "PenumbraRootLink");
+        var rootError = MakeJunction(rootLink, aMods);
+        Check("penumbra-root-link-made", rootError is null, rootError ?? "");
+        var (_, _, rl3File, rl3Orig) = FreshMod("RootLink3Mod");
+        var rl3Cfg = new Configuration();
+        rl3Cfg.Normalize();
+        var rl3Plan = Planner.PlanMod(ModScanner.Scan(rootLink, "RootLink3Mod", "RootLink3Mod", CancellationToken.None), rl3Cfg);
+        var rl3Folder = Path.Combine(rootLink, "RootLink3Mod");
+        var rl3Out = await Applier.ApplyAsync(rl3Plan, rl3Folder, rootStore, conv, staging, null, CancellationToken.None);
+        Check("penumbra-root-link-apply-works", rl3Plan.ChangeCount == 1 && rl3Out.Written == 1, string.Join(" | ", rl3Out.Files.Select(f => f.Message)));
+        var rl3r = rootStore.Restore("RootLink3Mod", rl3Folder, force: false);
+        Check("penumbra-root-link-restore-works", rl3r is { Restored: 1, Complete: true } && File.ReadAllBytes(rl3File).SequenceEqual(rl3Orig), Lines(rl3r));
+        RemoveLink(rootLink);
     }
 
     // DC-6: containment checks see through drive roots, \\?\ spellings, links, 8.3 names and UNC admin shares.

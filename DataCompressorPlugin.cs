@@ -443,7 +443,9 @@ public sealed class DataCompressorPlugin : IDalamudPlugin
         MergeScans([scan]);
         if (plan.ChangeCount == 0)
         {
-            LastResult = $"{name}: nothing to compress.";
+            LastResult = scan.Skipped is { } skipped ? $"{name} was not compressed: {skipped}." : $"{name}: nothing to compress.";
+            if (scan.Skipped is not null)
+                Notify("DataCompressor", LastResult, NotificationType.Warning);
             return;
         }
 
@@ -519,9 +521,19 @@ public sealed class DataCompressorPlugin : IDalamudPlugin
             List<ModPlan> plans;
             lock (planLock)
                 plans = list.Select(s => Planner.PlanMod(s, Config)).ToList();
-            LastResult = $"Scanned {list.Count} mod(s): {plans.Sum(p => p.ChangeCount)} texture(s) can shrink, saving {Units.Bytes(plans.Sum(p => p.Saving))}.";
+            LastResult = $"Scanned {list.Count} mod(s): {plans.Sum(p => p.ChangeCount)} texture(s) can shrink, saving {Units.Bytes(plans.Sum(p => p.Saving))}.{SkippedText(list)}";
             return Task.CompletedTask;
         });
+
+    /// <summary>" Skipped 2 mods: ..." with their names and the reason, or nothing.</summary>
+    private static string SkippedText(IReadOnlyList<ModScan> list)
+    {
+        var skipped = list.Where(s => s.Skipped is not null).ToList();
+        if (skipped.Count == 0)
+            return string.Empty;
+        var names = string.Join(", ", skipped.Take(3).Select(s => s.ModName)) + (skipped.Count > 3 ? ", ..." : string.Empty);
+        return $" Skipped {Units.Count(skipped.Count, "mod", "mods")} ({names}): {skipped[0].Skipped}.";
+    }
 
     private void MergeScans(IReadOnlyList<ModScan> fresh)
     {
@@ -654,6 +666,7 @@ public sealed class DataCompressorPlugin : IDalamudPlugin
             }
 
             int restored = 0, conflicts = 0, errors = 0;
+            string? firstError = null;
             JobTotal = modDirs.Count;
             for (var i = 0; i < modDirs.Count; i++)
             {
@@ -673,6 +686,8 @@ public sealed class DataCompressorPlugin : IDalamudPlugin
                 restored += r.Restored;
                 conflicts += r.Conflicts.Count;
                 errors += r.Errors.Count;
+                if (r.Errors.Count > 0)
+                    firstError ??= $"{modDirs[i]}: {r.Errors[0]}";
                 foreach (var line in r.Conflicts.Concat(r.Errors))
                     Log.Warning("DataCompressor restore {Mod}: {Line}", modDirs[i], line);
                 var dir = modDirs[i];
@@ -682,7 +697,7 @@ public sealed class DataCompressorPlugin : IDalamudPlugin
             await OnFramework(() => Penumbra.Redraw(Config.Redraw)).ConfigureAwait(false);
             LastResult = $"Restored {restored} texture(s)" +
                          (conflicts > 0 ? $"; {conflicts} changed since DataCompressor wrote them and were skipped (Restore anyway to force)" : string.Empty) +
-                         (errors > 0 ? $"; {errors} error(s), see /xllog" : string.Empty) + ".";
+                         (errors > 0 ? $"; {errors} error(s), see /xllog. First: {firstError}" : string.Empty) + ".";
             Notify("DataCompressor", LastResult, conflicts + errors > 0 ? NotificationType.Warning : NotificationType.Success);
         });
 

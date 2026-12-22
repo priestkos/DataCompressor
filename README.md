@@ -62,7 +62,8 @@ gold **Mock-up** label stay on throughout — **not a real in-game capture**.
 - **What is never touched:** masks (`_m`, `_mask`, legacy `_s`) are always kept uncompressed, at any size, with no
   setting to change it; ID maps (`_id`), anything outside `chara/` (UI, VFX, world), files no option redirects to,
   textures with an irregular mip table, any file reached through a junction or symbolic link inside the mod (it could
-  be outside the mod folder), and, while *Protect body* is on (default), `chara/human/...` and custom body paths (skin,
+  be outside the mod folder), any mod whose own folder is such a link (the preview lists it as skipped; Penumbra's mod
+  directory itself may be one), and, while *Protect body* is on (default), `chara/human/...` and custom body paths (skin,
   face, hair, tails). Role comes from the game path the mod redirects to the file: `_d`/`_base` diffuse, `_n`/`_norm`
   normal, `_m`/`_mask`/`_s` mask.
 - **Backups:** `<your backup folder>/DataCompressor backups/<mod folder>/`, one per mod with its own `manifest.json`
@@ -166,7 +167,7 @@ alone, links refused, resumable restore, atomic writes, apply with a stand-in co
 settings import, and the import of KosHome's settings file with the type allowlist.
 
 ```
-dotnet run --project DataCompressor.Tests/DataCompressor.Tests.csproj -c Release    # 307 checks
+dotnet run --project DataCompressor.Tests/DataCompressor.Tests.csproj -c Release    # 319 checks
 ```
 
 ## Limits

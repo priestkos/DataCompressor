@@ -410,8 +410,8 @@ internal sealed class BackupStore(string root, bool legacy = false)
 
         var source = Path.Combine(modFolder, rel.Replace('/', Path.DirectorySeparatorChar));
         var target = BackupPath(modDir, rel);
-        if (PathSafety.LinkBelow(modFolder, source) is not null || PathSafety.LinkBelow(Root, target) is not null)
-            throw new IOException($"{rel}: {PathSafety.LinkedMessage}");
+        if ((PathSafety.WhyNotInMod(modFolder, source) ?? (PathSafety.LinkBelow(Root, target) is null ? null : PathSafety.LinkedMessage)) is { } linked)
+            throw new IOException($"{rel}: {linked}");
 
         // The index (with its marker) is written before the first backup file, so every file the store writes sits
         // next to a manifest that says it is DataCompressor's.
@@ -513,6 +513,8 @@ internal sealed class BackupStore(string root, bool legacy = false)
                 return new RestoreResult(0, [], [$"the backup index is unreadable ({error}); left alone"]);
         }
 
+        if (PathSafety.IsLinkedMod(modFolder))
+            return new RestoreResult(0, [], [PathSafety.LinkedModMessage]);
         var conflicts = new List<string>();
         var errors = new List<string>();
         var restored = 0;
@@ -625,7 +627,7 @@ internal sealed class BackupStore(string root, bool legacy = false)
     public int RecoverSwaps(string modDir, string modFolder)
     {
         var (state, manifest, _) = Read(modDir);
-        if (state != State.Ours)
+        if (state != State.Ours || PathSafety.IsLinkedMod(modFolder))
             return 0;
         var done = 0;
         foreach (var entry in manifest!.Files)

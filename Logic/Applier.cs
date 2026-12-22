@@ -28,7 +28,7 @@ internal sealed record ApplyResult(string ModDir, IReadOnlyList<FileOutcome> Fil
 /// replace the mod file atomically and hash-check the result. A file that fails before the replace keeps what it had;
 /// after the replace, the outcome reports what is on disk (a bad result is replaced by the original from the backup).
 /// A cancel takes effect between files, never inside one. Files reached through a junction or symbolic link are
-/// left alone.</summary>
+/// left alone, and so is a mod whose own folder is one.</summary>
 internal static class Applier
 {
     /// <summary>Tests only: runs right after a mod file is replaced, before it is checked. The harness compiles this file
@@ -40,7 +40,7 @@ internal static class Applier
     /// that merely ends in .dcomp-new is kept, and links inside the mod are not followed.</summary>
     public static int CleanTemps(string modFolder)
     {
-        if (!Directory.Exists(modFolder))
+        if (!Directory.Exists(modFolder) || PathSafety.IsLinkedMod(modFolder))
             return 0;
         var removed = 0;
         foreach (var file in new DirectoryInfo(modFolder).EnumerateFiles("*" + AtomicFile.TempSuffix, AtomicFile.NoLinks))
@@ -140,8 +140,8 @@ internal static class Applier
             DateTime newWriteUtc;
             try
             {
-                if (PathSafety.LinkBelow(modFolder, path) is not null)
-                    return Fail(PathSafety.LinkedMessage);
+                if (PathSafety.WhyNotInMod(modFolder, path) is { } linked)
+                    return Fail(linked);
                 if (!Unchanged(path, t.Entry))
                     return Fail("changed since the preview; scan again");
 
@@ -208,6 +208,8 @@ internal static class Applier
                     return Fail("changed while it was being converted; original kept");
                 newHash = AtomicFile.Sha256(output);
                 store.RecordPending(mod.ModDir, rel, newHash);
+                if (PathSafety.WhyNotInMod(modFolder, path) is { } linkedSince) // the conversion can take seconds
+                    return Fail(linkedSince);
 
                 // 4. Replace it, only while it still holds the exact bytes that were converted and backed up. When this
                 //    throws, the mod holds the old file, or the newer one another program put there meanwhile.
