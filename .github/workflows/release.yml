@@ -121,7 +121,17 @@ jobs:
         run: |
           $dest = Join-Path $env:APPDATA 'XIVLauncher\addon\Hooks\dev'
           New-Item -ItemType Directory -Force -Path $dest | Out-Null
-          Invoke-WebRequest -UseBasicParsing -Uri 'https://goatcorp.github.io/dalamud-distrib/latest.zip' -OutFile dalamud.zip
+          $ErrorActionPreference = 'Stop'
+          $sdk = Get-Content -Raw -LiteralPath 'KosLib/dalamud-sdk.json' | ConvertFrom-Json -NoEnumerate
+          if ($sdk -isnot [pscustomobject] -or
+              $sdk.commit -isnot [string] -or $sdk.commit -notmatch '\A[0-9a-f]{40}\z' -or
+              $sdk.sha256 -isnot [string] -or $sdk.sha256 -notmatch '\A[0-9a-f]{64}\z') {
+            throw 'Invalid Dalamud SDK pin'
+          }
+          $uri = "https://raw.githubusercontent.com/goatcorp/dalamud-distrib/$($sdk.commit)/latest.zip"
+          Invoke-WebRequest -UseBasicParsing -Uri $uri -OutFile dalamud.zip
+          $actual = (Get-FileHash dalamud.zip -Algorithm SHA256).Hash
+          if ($actual -ne $sdk.sha256) { throw "Dalamud SDK digest mismatch: expected $($sdk.sha256) got $actual" }
           Expand-Archive -Path dalamud.zip -DestinationPath $dest -Force
           exit 0
 
